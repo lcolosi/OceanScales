@@ -130,7 +130,7 @@ if norm not in ("standard", "corrected"):
 # Load cce data
 # -----------------------------------------------------------------------------
 
-# Set path to processed regional MITgcm data
+# Set path to processed cce mooring data
 PATH_processed_cce1 = PATH_data / "cce" / "cce1" / "processed"
 PATH_processed_cce2 = PATH_data / "cce" / "cce2" / "processed"
 

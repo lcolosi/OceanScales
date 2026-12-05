@@ -11,6 +11,7 @@
 #       (1) Conservative Temperature
 #       (2) Absolute Salinity
 #       (3) Potential Density (referenced to the surface)
+#       (4) In-situ pressure (measured by the instruments)
 #
 # Author:
 #   Luke Colosi
@@ -51,7 +52,7 @@ from tqdm import tqdm
 # ------------ # 
 
 # Set processing parameters
-option_mooring = "cce2"   
+option_mooring = "cce1"   
 
 # Set mooring-specific parameters
 if option_mooring == "cce1":
@@ -142,6 +143,7 @@ PATH_data = ROOT / "data" / "cce" /option_mooring
 # Initialize lists for concatenating deployments
 te_grid = []
 sa_grid = []
+pr_grid = []
 ti_grid = []
 
 # Loop through deployment files 
@@ -180,6 +182,8 @@ for m in range(depl_start, depl_end + 1):
     ti = []
     te = []
     sa = []
+    pr = []
+    missing_pr = []
     depth = []
 
     # Loop through files   
@@ -211,6 +215,43 @@ for m in range(depl_start, depl_end + 1):
             temp_qc = nc.variables["TEMP_QC"][:].astype(int).squeeze()
             psal_qc = nc.variables["PSAL_QC"][:].astype(int).squeeze()
 
+            # --- In-situ pressure --- #
+            # Pressure data is only present in some CTD/CAT files. If pressure or
+            # its QC flags are unavailable, retain the T/S data and use
+            # NaNs for pressure at every depth and time in this file.
+            has_pres = "PRES" in nc.variables and "PRES_QC" in nc.variables
+
+            # Check if pressure data exists
+            if has_pres:
+
+                # Define netcdf pressure variable 
+                pres_var = nc.variables["PRES"]
+
+                # Turn off automatic masking
+                pres_var.set_auto_mask(False)
+
+                # Read data and QC flag
+                pres_k = pres_var[:].astype(float).squeeze()
+                pres_qc = nc.variables["PRES_QC"][:].astype(int).squeeze() 
+
+                # Check that pressure follows the same structure as TEMP.
+                if pres_k.shape != temp_k.shape or pres_qc.shape != temp_k.shape:
+                    raise ValueError(
+                        f"Unexpected PRES/PRES_QC shape in {filename.name}: "
+                        f"{pres_k.shape}, {pres_qc.shape}; expected {temp_k.shape}"
+                    )
+
+            # Handle case when pressure data is unavailable
+            else:
+
+                # Define pressure data and its qc flag as nan
+                pres_k = np.full(temp_k.shape, np.nan)
+                pres_qc = np.full(temp_k.shape, 9, dtype=int)
+
+                # Print statement 
+                print(f"  {filename.name}: PRES or PRES_QC unavailable; "
+                      "pressure set to NaN.")
+
             # --- Instrument depth --- # 
             depth_k = nc.variables["DEPTH"][:].astype(float)
 
@@ -226,18 +267,22 @@ for m in range(depl_start, depl_end + 1):
 
             temp_k = temp_k[np.newaxis, :]
             psal_k = psal_k[np.newaxis, :]
+            pres_k = pres_k[np.newaxis, :]
 
             temp_qc = temp_qc[np.newaxis, :]
             psal_qc = psal_qc[np.newaxis, :]
+            pres_qc = pres_qc[np.newaxis, :]
 
         # Multi-depth CTD file: currently (time, depth)
         elif temp_k.shape == (len(time_k), len(depth_k)):
 
             temp_k = temp_k.T
             psal_k = psal_k.T
+            pres_k = pres_k.T
 
             temp_qc = temp_qc.T
             psal_qc = psal_qc.T
+            pres_qc = pres_qc.T
 
         # Check resulting dimensions
         if temp_k.shape != (len(depth_k), len(time_k)):
@@ -256,10 +301,12 @@ for m in range(depl_start, depl_end + 1):
         # Apply QC
         temp_k[np.isin(temp_qc, bad_qc)] = np.nan
         psal_k[np.isin(psal_qc, bad_qc)] = np.nan
+        pres_k[np.isin(pres_qc, bad_qc)] = np.nan
 
         # Some files use negative fill values instead of QC flags
         temp_k[temp_k < 0.0] = np.nan
         psal_k[psal_k < 0.0] = np.nan
+        pres_k[pres_k < 0.0] = np.nan
 
         # ------------------------------------------ # 
         # Store each depth as an individual time series
@@ -274,6 +321,8 @@ for m in range(depl_start, depl_end + 1):
             # Append temperature, salinity, and depth to list
             te.append(temp_k[idepth, :])
             sa.append(psal_k[idepth, :])
+            pr.append(pres_k[idepth, :])
+            missing_pr.append(not has_pres)
             depth.append(depth_k[idepth])
 
         # ------------------------------------------ # 
@@ -302,6 +351,7 @@ for m in range(depl_start, depl_end + 1):
     # Initialize arrays
     T = np.full((len(depth), len(time)),np.nan)
     S = np.full((len(depth), len(time)),np.nan)
+    P = np.full((len(depth), len(time)),np.nan)
 
     # Loop through depths
     for idepth in range(len(depth)):
@@ -312,6 +362,7 @@ for m in range(depl_start, depl_end + 1):
         # Insert observations at ith depth at observation time steps
         T[idepth, ii] = te[idepth]
         S[idepth, ii] = sa[idepth]
+        P[idepth, ii] = pr[idepth]
 
     # ------------------------------------------ # 
     # Sort depths from shallow to deep  
@@ -326,6 +377,13 @@ for m in range(depl_start, depl_end + 1):
     depth = depth[ii]
     T = T[ii, :]
     S = S[ii, :]
+    P = P[ii, :]
+
+    # Sort file-availability flags
+    missing_pr = np.asarray(missing_pr, dtype=bool)[ii]
+
+    # Sort instrument times
+    ti = [ti[k] for k in ii]
 
     # Convert to negative-downward z coordinate
     depth = -depth
@@ -343,6 +401,30 @@ for m in range(depl_start, depl_end + 1):
     # Initialize hourly averaged arrays
     T_avg = np.full((len(depth), len(time_avg)),np.nan)
     S_avg = np.full((len(depth), len(time_avg)),np.nan)
+    P_avg = np.full((len(depth), len(time_avg)),np.nan)
+    P_missing = np.zeros(P_avg.shape, dtype=bool)
+
+    # Loop through depths (i.e., instruments) that do not have pressure data
+    for idepth in np.flatnonzero(missing_pr):
+
+        # Check that the instrument has time stamps
+        if len(ti[idepth]) > 0:
+
+            # Determine that first and last hour of the instrument's observational record 
+            first_hour = ti[idepth].min().astype("datetime64[h]")
+            last_hour = ti[idepth].max().astype("datetime64[h]")
+
+            # Designate the time period with missing pressure data 
+            P_missing[idepth, :] = (time_avg >= first_hour) & (time_avg <= last_hour)
+
+    # ------------ # 
+    # --- Note --- # 
+    # ------------ #
+    #
+    # This mask prevents vertical interpolation from bridging an unmeasured depth
+    # throughout the file's time range, even across gaps in its timestamps.
+    #
+    # ------------ #
 
     # Loop through hourly time steps
     for n in tqdm(range(len(time_avg)), desc="Computing hourly averages", unit="time"):
@@ -366,6 +448,13 @@ for m in range(depl_start, depl_end + 1):
             # Average within the hour bin
             if np.any(np.isfinite(psal)):
                 S_avg[idepth, n] = np.nanmean(psal)
+
+            # Obtain pressure observations during current hour
+            pres = P[idepth, idx_time]
+
+            # Average within the hour bin
+            if np.any(np.isfinite(pres)):
+                P_avg[idepth, n] = np.nanmean(pres)
 
     # ------------------------------------------ #
     # Nudge shallowest/deepest depths
@@ -406,6 +495,7 @@ for m in range(depl_start, depl_end + 1):
     # Initialize arrays
     tei = np.full((len(z_grid), len(time_avg)), np.nan)
     sai = np.full((len(z_grid), len(time_avg)), np.nan)
+    pri = np.full((len(z_grid), len(time_avg)), np.nan)
 
     # Loop through hourly time steps
     for n in tqdm(range(len(time_avg)), desc="Interpolating onto uniform depth grid", unit="time"):
@@ -489,6 +579,60 @@ for m in range(depl_start, depl_end + 1):
             if distance[b] <= z_tol[b]:
                 sai[b, n] = s_obs
 
+        # --- In-situ pressure --- #
+
+        # Find valid pressure observations for ith time step
+        valid = np.isfinite(P_avg[:, n])
+
+        # Find depths without a pressure sensor (NaN interpolation barriers so that
+        # neighboring instruments cannot fill their missing pressure data)
+        missing = P_missing[:, n].copy()
+
+        # If another instrument at the exact same depth has valid pressure,
+        # retain that measurement instead of treating the depth as missing.
+        missing &= ~np.isin(depth, depth[valid])
+
+        # Check if more than one valid depth exists
+        if np.sum(valid) > 1:
+
+            # Include missing-file depths as NaNs in the profile
+            profile = valid | missing
+            
+             # Grab non-nan depth and pressure data points
+            z_profile = depth[profile]
+            p_profile = P_avg[profile, n]
+
+            # Sort depths (interpolation requires the depth coordinate to increase)
+            ii = np.argsort(z_profile)
+
+            # Linearly interpolate the ith pressure profile (no extrapolation)
+            pri[:, n] = np.interp(
+                z_grid,
+                z_profile[ii],
+                p_profile[ii],
+                left=np.nan,
+                right=np.nan
+            )
+
+        # Check if only one observation exists 
+        elif np.sum(valid) == 1:
+
+            # Grab depth and pressure data point
+            z_obs = depth[valid][0]
+            p_obs = P_avg[valid, n][0]
+
+            # Find nominal depth closest to the observation
+            distance = np.abs(z_obs - z_grid)
+            b = np.argmin(distance)
+
+            # Do not nudge across a depth whose file has no pressure.
+            z_min = min(z_obs, z_grid[b])
+            z_max = max(z_obs, z_grid[b])
+            blocked = np.any(missing & (depth >= z_min) & (depth <= z_max))
+
+            # If within depth tolerance (and data is not missing), nudge data point to nearest nominal depth
+            if distance[b] <= z_tol[b] and not blocked:
+                pri[b, n] = p_obs
 
     # ------------------------------------------ #
     # Concatenate deployment
@@ -497,8 +641,8 @@ for m in range(depl_start, depl_end + 1):
     # Append interpolated data and time
     te_grid.append(tei)
     sa_grid.append(sai)
+    pr_grid.append(pri)
     ti_grid.append(time_avg)
-
 
 # -----------------------------------------------------------------------------
 # Concatenate all deployments
@@ -507,6 +651,7 @@ for m in range(depl_start, depl_end + 1):
 # Concatenate deployments along time dimension
 te_grid = np.concatenate(te_grid, axis=1)
 sa_grid = np.concatenate(sa_grid, axis=1)
+pr_grid = np.concatenate(pr_grid, axis=1)
 ti_grid = np.concatenate(ti_grid)
 
 # -----------------------------------------------------------------------------
@@ -522,6 +667,7 @@ t = np.arange(np.min(ti_grid), np.max(ti_grid) + dt,dt)
 # Initialize final arrays
 T = np.full((len(z_grid), len(t)),np.nan)
 S = np.full((len(z_grid), len(t)),np.nan)
+P = np.full((len(z_grid), len(t)),np.nan)
 
 # ------------------------------------------ #
 # Find non-overlapping deployment times
@@ -537,9 +683,7 @@ S = np.full((len(z_grid), len(t)),np.nan)
 # variability, so combining them would require assumptions that are difficult
 # to justify. Removing duplicated overlap times provides a conservative way to
 # avoid introducing additional artifacts associated with combining the two
-# deployment records.
-# 
-# Look at the average value and what is lost. 
+# deployment records. 
 #
 # ------------ # 
 
@@ -567,6 +711,7 @@ time_index = np.searchsorted(t,unique_time)
 # Insert temperature and salinity
 T[:, time_index] = te_grid[:, first_index]
 S[:, time_index] = sa_grid[:, first_index]
+P[:, time_index] = pr_grid[:, first_index]
 
 # Rename nominal depth coordinate
 z = z_grid
@@ -582,12 +727,13 @@ idx_time = ((t >= time_bnds[0]) & (t <= time_bnds[1]))
 t = t[idx_time]
 T = T[:, idx_time]
 S = S[:, idx_time]
+P = P[:, idx_time]
 
 # -----------------------------------------------------------------------------
 # Compute TEOS-10 hydrographic variables
 # -----------------------------------------------------------------------------
 
-# Compute pressure at each nominal depth
+# Compute pressure at each nominal depth (not measured in-situ pressure)
 p = gsw.p_from_z(
     z,
     lat_mooring
@@ -627,7 +773,7 @@ CTemp = xr.DataArray(data=CT.T,
                         coords=dict(time=t,depth=z),
                         attrs=dict(
                             description=f'Conservative temperature profile time series for the {option_mooring.upper()} mooring sites.',
-                            units='kg/m^3'
+                            units='degree_Celsius'
                             )
     ) 
 
@@ -645,12 +791,23 @@ SIG = xr.DataArray(data=sigma0.T,
                         coords=dict(time=t,depth=z),
                         attrs=dict(
                             description=f'Potential Density anomaly profile time series for the {option_mooring.upper()} mooring sites referenced to the pressure at the sea surface.',
-                            units='degree_Celsius'
+                            units='kg/m^3'
                             )
     ) 
 
+Pres = xr.DataArray(data=P.T,
+                        dims=['time', 'depth'],
+                        coords=dict(time=t, depth=z),
+                        attrs=dict(
+                            long_name='In-situ sea pressure',
+                            standard_name='sea_water_pressure',
+                            description= f'Hourly instrument-measured pressure for the {option_mooring.upper()} mooring, vertically interpolated onto nominal depth levels. NaN where pressure is unavailable; not calculated from nominal depth.',
+                            units='dbar'
+                        )
+    )
+
 # Create data set from data arrays
-data = xr.Dataset({'CTemp':CTemp,'ASal':ASal,'SIG':SIG})
+data = xr.Dataset({'CTemp':CTemp,'ASal':ASal,'SIG':SIG,'Pres':Pres})
 
 # Add coordinate metadata
 data["depth"].attrs = {
