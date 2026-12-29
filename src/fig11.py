@@ -306,7 +306,7 @@ if option_spectrum == "psd":
     spectrum_plot = psd_depth[:, valid_freq]
 
     vmin, vmax = 7e-7, 1e0
-    label = r'$S(f)$ (kg$^2$/m$^6$/(cycles/day)'
+    label = r'PSD (kg$^2$/m$^6$/cycles/day)'
 
 elif option_spectrum == "vps":
 

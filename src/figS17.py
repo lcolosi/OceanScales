@@ -520,6 +520,7 @@ for d_cross in dist_cross[:1]:
     ax.axvline(d_cross, ls='--', color='k', alpha=0.7, lw=1.5)
 
 # Set axis attributes
+ax.set_xlabel('Distance from Shore (km)')
 ax.set_ylabel('Depth (m)')
 ax.set_xlim(0,dist[-1])
 ax.set_ylim(0,200)

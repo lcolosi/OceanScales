@@ -104,15 +104,9 @@ lon             = nc.variables['lon'][:]
 lat             = nc.variables['lat'][:]
 spec_slope      = nc.variables['SPEC_slope'][:]
 spec_slope_stdm = nc.variables['SPEC_slope_stdm'][:]
-svf             = nc.variables['SVF'][:]
-svf_stdm        = nc.variables['SVF_stdm'][:]
 
 # Convert spectral slope to slope parameter alpha 
 alpha = np.abs(spec_slope)
-
-# Obtain the low-frequency band spectral variance fraction and its uncertainty
-svf_low      = svf[:,:,0]
-svf_stdm_low = svf_stdm[:,:,0]
 
 # --- Bathymetry --- # 
 
@@ -152,7 +146,7 @@ lon_tr  = lon_tr[idx]
 lat_tr  = lat_tr[idx]
 
 # -----------------------------------------------------------------------------
-# Compute the relative uncertainty of the spectral slope and spectral variance fraction
+# Compute the relative uncertainty of the spectral slope
 # -----------------------------------------------------------------------------
 
 # --- Spectral Slope --- # 
@@ -175,28 +169,8 @@ combine_mask = nonsig_mask & ~land_mask
 # Create a mask array where non-significant ocean points = 1, others = NaN
 slope_mask = np.where(combine_mask, 1, np.nan)
 
-# --- Spectral Variance Fraction --- # 
-
-# Compute spatial median
-svf_reg_median = np.ma.median(svf_low)
-    
-# Compute the signal-to-noise ratio (with respect to the regional mean)
-svf_sn_ratio = np.abs(svf_low - svf_reg_median) / svf_stdm_low
-
-# Mask not statistically significant grid points
-nonsig_mask = np.ma.getmask(np.ma.masked_less_equal(svf_sn_ratio, sn_threshold))
-
-# Get land mask from spectral slope
-land_mask = np.ma.getmaskarray(svf_low)
-
-# Combine statistical significance and land masks
-combine_mask = nonsig_mask & ~land_mask
-
-# Create a mask array where non-significant ocean points = 1, others = NaN
-svf_mask = np.where(combine_mask, 1, np.nan)
-
 # -----------------------------------------------------------------------------
-# Plot regional spectral slope and spectral variance fraction for low frequencies 
+# Plot regional map of spectral slope
 # -----------------------------------------------------------------------------
 
 # Set plotting parameters
@@ -206,23 +180,19 @@ xticks = [-123, -122.5, -122, -121.5, -121, -120.5, -120]
 yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
 lon_min, lon_max = -123, -120
 lat_min, lat_max = 33, 35
-levels_svf = np.linspace(40, 82, 43)
-ticks_svf  = np.linspace(40, 80, 5)
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 levels_slope = np.linspace(1, 2, 101)
 ticks_slope = np.linspace(1, 2, 6)
 levels_is = np.arange(100,300+100,100)
-levels_ms = np.arange(1000,3000+500,500)
+levels_ms = np.arange(1500,3000+500,500)
 fontsize_g = 16
 fontsize_c = 10
-cmap_svf = cmo.rain
 cmap_slope = cmo.rain
 mpl.rcParams["hatch.linewidth"] = 0.2 
 
 # Create figure
-fig, axes = plt.subplots(2, 1, figsize=(12, 12), subplot_kw={"projection": projection})
-
-# --- Subplot 1 --- # 
-ax = axes[0]
+fig, ax = plt.subplots(figsize=(12, 8), subplot_kw={"projection": projection})
 
 # Plot coastlines and land 
 set_coastlines(
@@ -311,7 +281,7 @@ ct2 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[2000], 
+    levels=[cont_slope_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -329,184 +299,7 @@ ct4 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[200], 
-    colors='black', 
-    linewidths=1, 
-    linestyles='solid'
-)
-
-# Plot Line 80 CalCOFI transect
-ax.plot(
-    lon_tr,
-    lat_tr,
-    color='k',
-    linestyle= (0, (3, 2)),
-    linewidth=1.5,
-    transform=ccrs.PlateCarree(),
-    zorder=9,
-)
-
-# Plot distance axis along CalCOFI Line 80.0 
-plot_transect_distance_axis(
-    ax,
-    dist_tr,
-    lon_tr,
-    lat_tr,
-    tick_spacing=25,
-    label_spacing=50,
-    tick_length=2.0,
-    linewidth = 1.25,
-    show_labels=False,
-    max_tick_distance=275,
-)
-
-# Set grid ticks 
-set_grid_ticks(
-    ax,
-    xticks=xticks,
-    yticks=yticks,
-    xlabels=False,
-    ylabels=True,
-    grid=True,
-    fontsize=fontsize_g,
-    color='k',
-    lw=1,
-    ls='--',
-    alpha=0.1
-)
-
-# Create colormap
-cax = plt.axes([0.8075, 0.535, 0.02, 0.3])
-cbar = set_cbar(
-    ct,
-    cax,
-    fig,
-    orientation="vertical",
-    extend="both",
-    label=r'Spectral Slope $\alpha$',
-    fontsize=fontsize_g,
-    ticks=ticks_slope, 
-    invert = False
-)
-
-# Set legend
-ax.legend(
-    loc='upper right',
-    bbox_to_anchor=(1.0, 0.905),
-    fontsize=10,
-    framealpha=0.9,
-    edgecolor='black'
-)
-
-# --- Subplot 2 --- # 
-ax = axes[1]
-
-# Plot coastlines and land 
-set_coastlines(
-    ax, 
-    projection, 
-    resolution, 
-    lon_min=lon_min, 
-    lon_max=lon_max, 
-    lat_min=lat_min, 
-    lat_max=lat_max
-) 
-
-# Plot SVF
-ct = ax.contourf(
-    lon, 
-    lat, 
-    svf_low, 
-    levels=levels_svf,
-    transform=ccrs.PlateCarree(),
-    cmap=cmap_svf, 
-    extend='both'
-)
-
-# Overlay a contourf with hatching for the non-significant regions
-ax.contourf(
-    lon,
-    lat,
-    svf_mask,
-    levels=[0.5, 1.5],      
-    hatches=['....'],   
-    colors='none',          
-    zorder=10,              
-    transform=ccrs.PlateCarree()
-)
-
-# Plot the CCE1 mooring point
-ax.scatter(
-    lon1, 
-    lat1, 
-    color='w',
-    edgecolor='black', 
-    marker='^', 
-    s=40, 
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE1'
-)
-
-# Plot the CCE2 mooring point
-ax.scatter(
-    lon2, 
-    lat2, 
-    color='w',  
-    edgecolor='black', 
-    marker='s', 
-    s=40,  
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE2'
-)
-
-# Plot the CCE3 mooring point
-ax.scatter(
-    lon3, 
-    lat3, 
-    color= 'w',  
-    edgecolor='black', 
-    marker='o', 
-    s=40,  
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE3'
-)
-
-# Plot depth contour lines
-ct1 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=levels_ms, 
-    colors='black', 
-    linewidths=0.5, 
-    linestyles='dashed'
-)
-ct2 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=[2000], 
-    colors='black', 
-    linewidths=1, 
-    linestyles='solid'
-)
-ct3 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=levels_is, 
-    colors='black', 
-    linewidths=0.5, 
-    linestyles='dashed'
-)
-ct4 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=[200], 
+    levels=[cont_shelf_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -552,33 +345,26 @@ set_grid_ticks(
     alpha=0.1
 )
 
-# Show x-axis ticks on both the top and bottom axes,
-# but display tick labels only on the bottom axis
-ax.xaxis.set_ticks_position('both')
-
-ax.tick_params(
-    axis='x',
-    which='major',
-    top=True,
-    bottom=True,
-    labeltop=False,
-    labelbottom=True,
-    direction='out',
-    length=5,
-)
-
 # Create colormap
-cax = plt.axes([0.8075, 0.14, 0.02, 0.3])
+cax = plt.axes([0.91, 0.3, 0.02, 0.4])
 cbar = set_cbar(
     ct,
     cax,
     fig,
     orientation="vertical",
     extend="both",
-    label=r'$\phi_\mathrm{low}$ ($\%$)',
+    label='Spectral Slope',
     fontsize=fontsize_g,
-    ticks=ticks_svf, 
+    ticks=ticks_slope, 
     invert = False
+)
+
+# Set legend
+ax.legend(
+    loc='upper right',
+    fontsize=14,
+    framealpha=0.9,
+    edgecolor='black'
 )
 
 # Add a 20-km scale bar
@@ -589,14 +375,6 @@ add_scalebar(
     linewidth=1, 
     text_kwargs=dict(fontsize=14, color='white', weight='bold')
 )
-
-# Label each subplot
-pos = [0.96, 0.94]
-add_corner_label(axes[0], pos, 'A', fontsize = 16)
-add_corner_label(axes[1], pos, 'B', fontsize = 16)
-
-# Adjust spacing 
-plt.subplots_adjust(hspace=0.075, wspace=0.05)
 
 # Save figure in high resolution 
 fig.savefig(
