@@ -2,19 +2,25 @@
 # Figure 09
 # =============================================================================
 #
-# Caption: 
-#   Spectral slope $\alpha$ in the study domain at 9.66 meter water depth. Black
-#   contour lines are the ocean bathymetry, with 200- and 2000-meter isobaths
-#   highlighted as solid black lines. Dashed bathymetric contours are shown at
-#   100-m intervals around the 200-m isobath and at 500-m intervals around the
-#   2000-m isobath.
+# Caption:
+#   Scatter plot of the decorrelation time scale as a function of spectral 
+#   slope for model data in the study domain at 9.66 meters water depth. 
+#   Dots are colored according to bathymetric regions described in table~\ref{t1}: 
+#   deep ocean ($H>3000$ m; green), intermediate depth ($200<H\leq3000$ m; red), 
+#   and continental shelf ($H\leq200$ m; blue). Dashed curves show the analytically 
+#   derived solution, calculated using the full integral of the autocorrelation 
+#   (gray) and the maximum of the cumulative integral $\mathcal{I}(\tau)$ (black). 
+#   Inset shows the same scatterplot over an expanded range of spectral slopes
+#   and decorrelation time scales. Marginal probability density functions of 
+#   spectral slope (top) and decorrelation time scales (right) are show for each 
+#   bathymetric region, with colors corresponding to those in the scatter plot.  
 #   
 #
 # Author:
 #   Luke Colosi
 #
 # Created:
-#   2026-10-16
+#   2026-10-07
 # =============================================================================
 
 # Import libraries 
@@ -23,9 +29,7 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt 
 from netCDF4 import Dataset
-import cartopy.crs as ccrs
-import cmocean.cm as cmo
-import matplotlib as mpl
+from scipy.ndimage import label as label_components
 
 # Set path to project root directory
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +43,7 @@ PATH_tools = ROOT / "tools"
 sys.path.append(str(PATH_tools))
 
 # Import plotting toolbox 
-from plotting import set_coastlines, set_grid_ticks, set_cbar, add_scalebar, add_corner_label, plot_transect_distance_axis
+from stats import compute_pdf_1D
 
 # -----------------------------------------------------------------------------
 # Set processing and plotting parameters
@@ -54,7 +58,11 @@ from plotting import set_coastlines, set_grid_ticks, set_cbar, add_scalebar, add
 # - option_interannual: Specifies the model of the interannual variability. 
 #                       Options include: 'linear' or 'gaussian'
 # - option_detrend_seg: Specifies whether each segment is detrended or not. 
-#                        Options: True or False
+#                        Options: "detrend", "demean", or None
+# - option_averaging: Specifies whether to compute the variance-weighted or unweighted
+#                     ensemble-average of the autocorrelation.
+#                      Options: "weighted" for variance-weighted average.
+#                               "unweighted" for unweighted average.
 # - segment_months : Specifies the window duration. 
 # - option_depth: Specifies the water depth which the data is extracted from 
 #                 at each mooring.
@@ -62,15 +70,19 @@ from plotting import set_coastlines, set_grid_ticks, set_cbar, add_scalebar, add
 # ------------#
 
 # Set processing parameters
-option_data        = 'density'    
-option_interannual = 'linear' 
-option_detrend_seg = True
-segment_months     = 6
-option_depth       = 9 
-option_slope_range = [182.5, 4.0] 
+option_data         = 'density'    
+option_interannual  = 'linear' 
+option_detrend_seg  = "detrend"
+option_averaging    = "weighted"
+segment_months      = 6
+option_depth        = 9 
+option_slope_range  = [182.5, 4.0]
+option_analytic_est = "biased" 
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 
 # Label segment processing 
-seg_proc = "detrend" if option_detrend_seg else "demean"
+seg_proc = "none" if option_detrend_seg is None else option_detrend_seg
 
 # Set uncertainty estimate parameters
 sn_threshold = 1
@@ -85,13 +97,28 @@ plt.rcParams.update({
 })
 
 # -----------------------------------------------------------------------------
-# Load MITgcm decorrelation scale and spectral data
+# Load MITgcm and CCE decorrelation scale and spectral data 
 # -----------------------------------------------------------------------------
 
-# --- MITgcm Spectral Data --- # 
+# --- MITgcm Decorrelation Scale Data --- # 
 
 # Set path to processed regional MITgcm data
 PATH_processed = PATH_data / "mitgcm" / "regional" / "processed"
+
+# Obtain filename paths
+filename_mitgcm = PATH_processed / f"mitgcm_decor_scale_{option_data}_hrly_reg_depth_{option_depth}m_{option_interannual}_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+
+# Generate the nc data structure
+nc = Dataset(filename_mitgcm, 'r')
+
+# Extract data variables
+lon     = nc.variables['lon'][:]
+lat     = nc.variables['lat'][:]
+Lt      = nc.variables['decor_scale'][:]
+Lt_stdm = nc.variables['decor_scale_stdm'][:]
+Lt_std  = nc.variables['decor_scale_std'][:]
+
+# --- MITgcm Spectral Data --- # 
 
 # Obtain filename paths
 filename_mitgcm = PATH_processed / f"mitgcm_spectra_{option_data}_hrly_reg_{option_interannual}_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
@@ -100,503 +127,473 @@ filename_mitgcm = PATH_processed / f"mitgcm_spectra_{option_data}_hrly_reg_{opti
 nc = Dataset(filename_mitgcm, 'r')
 
 # Extract data variables
-lon             = nc.variables['lon'][:]
-lat             = nc.variables['lat'][:]
 spec_slope      = nc.variables['SPEC_slope'][:]
 spec_slope_stdm = nc.variables['SPEC_slope_stdm'][:]
-svf             = nc.variables['SVF'][:]
-svf_stdm        = nc.variables['SVF_stdm'][:]
+
+# --- CCE Autocorrelation Data --- # 
+
+# Set path to processed regional MITgcm data
+PATH_processed_cce1 = PATH_data / "cce" / "cce1" / "processed"
+PATH_processed_cce2 = PATH_data / "cce" / "cce2" / "processed"
+
+# Obtain filename paths
+filename_cce1 = PATH_processed_cce1 / f"cce1_decor_scale_{option_data}_hrly_mooring_gaussian_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+filename_cce2 = PATH_processed_cce2 / f"cce2_decor_scale_{option_data}_hrly_mooring_gaussian_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+
+# Generate the nc data structure
+nc_cce1 = Dataset(filename_cce1, 'r')
+nc_cce2 = Dataset(filename_cce2, 'r')
+
+# Extract data variables
+depth_cce1    = nc_cce1.variables['depth'][:]
+Lt_cce1       = nc_cce1.variables['decor_scale'][:]
+Lt_stdm_cce1  = nc_cce1.variables['decor_scale_stdm'][:]
+
+depth_cce2    = nc_cce2.variables['depth'][:]
+Lt_cce2       = nc_cce2.variables['decor_scale'][:]
+Lt_stdm_cce2  = nc_cce2.variables['decor_scale_stdm'][:]
+
+# --- CCE Spectral Data --- # 
+
+# Obtain filename paths
+filename_cce1 = PATH_processed_cce1 / f"cce1_spectra_{option_data}_hrly_mooring_gaussian_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+filename_cce2 = PATH_processed_cce2 / f"cce2_spectra_{option_data}_hrly_mooring_gaussian_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+
+# Generate the nc data structure
+nc_cce1 = Dataset(filename_cce1, 'r')
+nc_cce2 = Dataset(filename_cce2, 'r')
+
+# Extract data variables
+spec_slope_cce1      = nc_cce1.variables['SPEC_slope'][:]
+spec_slope_stdm_cce1 = nc_cce1.variables['SPEC_slope_stdm'][:]
+
+spec_slope_cce2      = nc_cce2.variables['SPEC_slope'][:]
+spec_slope_stdm_cce2 = nc_cce2.variables['SPEC_slope_stdm'][:]
+
+# --- Water Depth --- # 
+
+# Set path to processed regional MITgcm data
+PATH_preproc = PATH_data / "mitgcm" / "regional" 
+
+# Obtain filename paths
+filename = PATH_preproc / f"SEA-STATE_CCS_reg_background.nc"
+
+# Generate the nc data structure
+nc = Dataset(filename, 'r')
+
+# Extract local bathymetric depth
+water_depth = nc.variables["water_depth"][:]
+
+# Mask dry cells previously set to NaN during preprocessing
+water_depth_m = np.ma.masked_invalid(water_depth)
+
+# --- Analytic Autocorrelation --- # 
+
+# Set filename to saved the netcdf file
+filename = PATH_data / "analytic" / f"analytic_decor_scale_{option_analytic_est}.nc"
+
+# Load in data
+with Dataset(filename, "r") as nc:
+
+    # Load analytic autocorrelation and decorrelation scale
+    T_tilde       = nc.variables["decor_scale"][:]
+    T_tilde_upper = nc.variables["decor_scale_upper"][:]
+
+    # Load coordinates
+    T_ac            = nc.variables["duration_ac"][:]
+    T_ds            = nc.variables["duration_ds"][:]
+    alpha_values_ac = nc.variables["slope_ac"][:]
+    alpha_values_ds = nc.variables["slope_ds"][:]
+
+# Convert from days to months
+days_per_month = 365 / 12 
+T_months_ac    = T_ac / days_per_month
+T_months_ds    = T_ds / days_per_month
+
+# -----------------------------------------------------------------------------
+# Obtain the largest connected region for the intermediate depth (continental slope) regime 
+# -----------------------------------------------------------------------------
+
+# Convert bathymetry to a positive-down array with NaNs for dry cells
+depth = np.abs(np.squeeze(np.ma.filled(
+    water_depth_m.astype(float), np.nan
+)))
+
+# Identify valid ocean grid cells
+wet_mask = np.isfinite(depth) & (depth > 0)
+
+# Identify connected regions shallower than the continental slope depth
+labels, n_regions = label_components(
+    wet_mask & (depth < cont_slope_depth)
+)
+
+# Count grid cells in each connected region, excluding background cells
+counts = np.bincount(labels.ravel())
+counts[0] = 0
+
+# Retain the largest connected region
+main_mask = labels == np.argmax(counts)
+
+# Define bathymetric region masks
+region_masks = {
+    "Shelf": main_mask & (depth < cont_shelf_depth),
+    "Slope": main_mask & (depth >= cont_shelf_depth),
+    "Deep": wet_mask & ~main_mask,
+}
+
+# -----------------------------------------------------------------------------
+# Preprocess spectral slope and decorrelation scale data
+# -----------------------------------------------------------------------------
 
 # Convert spectral slope to slope parameter alpha 
 alpha = np.abs(spec_slope)
 
-# Obtain the low-frequency band spectral variance fraction and its uncertainty
-svf_low      = svf[:,:,0]
-svf_stdm_low = svf_stdm[:,:,0]
+# Convert masked arrays to regular arrays with NaNs
+alpha_data = np.ma.filled(alpha, np.nan)
+slope_err  = np.ma.filled(spec_slope_stdm, np.nan)
+Lt_data    = np.ma.filled(Lt, np.nan)
+Lt_err     = np.ma.filled(Lt_stdm, np.nan)
 
-# --- Bathymetry --- # 
-
-# Obtain filename path
-filename_bathy = PATH_data / "bathymetry" / "etopo1_point_conception.nc"
-
-# Generate the nc data structure
-nc_bathy = Dataset(filename_bathy, 'r')
-
-# Extract data variables
-lon_b  = nc_bathy.variables['lon'][:]
-lat_b  = nc_bathy.variables['lat'][:]
-bathy  = nc_bathy.variables['BATHY'][:]
-
-# --- CCE Mooring Locations --- # 
-lat1, lat2, lat3  = 33.457, 34.3075, 34.44825228022894           
-lon1, lon2, lon3  = -122.52233, -120.8042, -120.53825701527784 
-
-# --- CalCOFI line 80.0 Positions --- # 
-
-# Obtain filename path
-filename = PATH_data / "mitgcm" / "transect" / "processed" / "mitgcm_proc_vel_hrly_trans.nc"
-
-# Load transect coordinates
-with Dataset(filename, 'r') as nc:
-    dist_tr = np.asarray(nc.variables['dist'][:])
-    lon_tr  = np.asarray(nc.variables['LON'][:])
-    lat_tr  = np.asarray(nc.variables['LAT'][:])
-
-# Convert longitude to -180 to 180 degrees
-lon_tr = ((lon_tr + 180) % 360) - 180
-
-# Sort coordinates by distance from shore
-idx = np.argsort(dist_tr)
-dist_tr = dist_tr[idx]
-lon_tr  = lon_tr[idx]
-lat_tr  = lat_tr[idx]
+# Identify valid grid points
+valid = (
+    np.isfinite(alpha_data) &
+    np.isfinite(slope_err) &
+    np.isfinite(Lt_data) &
+    np.isfinite(Lt_err) &
+    (slope_err >= 0) &
+    (Lt_err >= 0)
+)
 
 # -----------------------------------------------------------------------------
-# Compute the relative uncertainty of the spectral slope and spectral variance fraction
-# -----------------------------------------------------------------------------
-
-# --- Spectral Slope --- # 
-
-# Compute spatial median
-slope_reg_median = np.ma.median(spec_slope)
-    
-# Compute the signal-to-noise ratio (with respect to the regional mean)
-slope_sn_ratio = np.abs(spec_slope - slope_reg_median) / spec_slope_stdm
-
-# Mask not statistically significant grid points
-nonsig_mask = np.ma.getmask(np.ma.masked_less_equal(slope_sn_ratio, sn_threshold))
-
-# Get land mask from spectral slope
-land_mask = np.ma.getmaskarray(spec_slope)
-
-# Combine statistical significance and land masks
-combine_mask = nonsig_mask & ~land_mask
-
-# Create a mask array where non-significant ocean points = 1, others = NaN
-slope_mask = np.where(combine_mask, 1, np.nan)
-
-# --- Spectral Variance Fraction --- # 
-
-# Compute spatial median
-svf_reg_median = np.ma.median(svf_low)
-    
-# Compute the signal-to-noise ratio (with respect to the regional mean)
-svf_sn_ratio = np.abs(svf_low - svf_reg_median) / svf_stdm_low
-
-# Mask not statistically significant grid points
-nonsig_mask = np.ma.getmask(np.ma.masked_less_equal(svf_sn_ratio, sn_threshold))
-
-# Get land mask from spectral slope
-land_mask = np.ma.getmaskarray(svf_low)
-
-# Combine statistical significance and land masks
-combine_mask = nonsig_mask & ~land_mask
-
-# Create a mask array where non-significant ocean points = 1, others = NaN
-svf_mask = np.where(combine_mask, 1, np.nan)
-
-# -----------------------------------------------------------------------------
-# Plot regional spectral slope and spectral variance fraction for low frequencies 
+# Plot decorrelation time scale as a function of spectral slope
 # -----------------------------------------------------------------------------
 
 # Set plotting parameters
-projection = ccrs.PlateCarree(central_longitude=0.0)
-resolution = "10m"
-xticks = [-123, -122.5, -122, -121.5, -121, -120.5, -120]
-yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
-lon_min, lon_max = -123, -120
-lat_min, lat_max = 33, 35
-levels_svf = np.linspace(40, 82, 43)
-ticks_svf  = np.linspace(40, 80, 5)
-levels_slope = np.linspace(1, 2, 101)
-ticks_slope = np.linspace(1, 2, 6)
-levels_is = np.arange(100,300+100,100)
-levels_ms = np.arange(1000,3000+500,500)
-fontsize_g = 16
-fontsize_c = 10
-cmap_svf = cmo.rain
-cmap_slope = cmo.rain
-mpl.rcParams["hatch.linewidth"] = 0.2 
+regions = [
+    (region_masks["Deep"],  'tab:green', 'Deep Ocean'),
+    (region_masks["Slope"], 'tab:red',   'Continental Slope'),
+    (region_masks["Shelf"], 'tab:blue',  'Continental Shelf'),
+]
+fontsize_ins = 12
+alpha_edges = np.arange(0, 2.15 + 0.05, 0.05)
+Lt_edges    = np.arange(4, 26 + 0.5, 0.5)
+
+# Initialize lists for combining data across bathymetric regions
+x_all, y_all, c_all = [], [], []
+
+# Loop through bathymetric regions
+for mask, color, label in regions:
+
+    # Select valid data points within the current region
+    select = valid & np.ma.filled(mask, False)
+
+    # Append data and marker colors for the region
+    x_all.append(alpha_data[select])
+    y_all.append(Lt_data[select])
+    c_all.append(np.full(np.sum(select), color))
+
+# Combine data from all regions
+x_all = np.concatenate(x_all)
+y_all = np.concatenate(y_all)
+c_all = np.concatenate(c_all)
+
+# Set random plotting order so that no region is systematically plotted on top
+idx_rand = np.random.default_rng(0).permutation(len(x_all))
 
 # Create figure
-fig, axes = plt.subplots(2, 1, figsize=(12, 12), subplot_kw={"projection": projection})
+fig = plt.figure(figsize=(10, 8))
 
-# --- Subplot 1 --- # 
-ax = axes[0]
-
-# Plot coastlines and land 
-set_coastlines(
-    ax, 
-    projection, 
-    resolution, 
-    lon_min=lon_min, 
-    lon_max=lon_max, 
-    lat_min=lat_min, 
-    lat_max=lat_max
-) 
-
-# Plot the spectral slope 
-ct = ax.contourf(
-    lon, 
-    lat, 
-    alpha, 
-    levels=levels_slope,
-    transform=ccrs.PlateCarree(),
-    cmap=cmap_slope, 
-    extend='both'
+# Define GridSpec layout for scatter plot and marginal PDFs
+gs = fig.add_gridspec(
+    2, 2,
+    width_ratios=[5, 1],
+    height_ratios=[1, 5],
+    hspace=0.03,
+    wspace=0.03
 )
 
-# Overlay a contourf with hatching for the non-significant regions
-ax.contourf(
-    lon,
-    lat,
-    slope_mask,
-    levels=[0.5, 1.5],      
-    hatches=['....'],   
-    colors='none',          
-    zorder=10,              
-    transform=ccrs.PlateCarree()
+# Create axes
+ax       = fig.add_subplot(gs[1, 0])
+ax_top   = fig.add_subplot(gs[0, 0], sharex=ax)
+ax_right = fig.add_subplot(gs[1, 1], sharey=ax)
+
+# Adjust figure margins
+fig.subplots_adjust(
+    left=0.12,
+    right=0.95,
+    bottom=0.13,
+    top=0.95
 )
 
-# Plot the CCE1 mooring point
+# Loop through bathymetric regions
+for mask, color, label in regions:
+
+    # Select valid data points within the current region
+    select = valid & np.ma.filled(mask, False)
+
+    # Extract data for the region
+    x = alpha_data[select]
+    y = Lt_data[select]
+
+    # Create legend entry for the current region
+    ax.scatter(
+        [],
+        [],
+        s=10,
+        color=color,
+        alpha=0.225,
+        edgecolors='none',
+        label=label
+    )
+
+    # Compute marginal PDFs
+    _, pdf_x, x_centers = compute_pdf_1D(x, alpha_edges)
+    _, pdf_y, y_centers = compute_pdf_1D(y, Lt_edges)
+
+    # Plot top marginal PDF
+    ax_top.stairs(
+        pdf_x,
+        alpha_edges,
+        color=color,
+        linewidth=1.8
+    )
+
+    ax_top.bar(
+        x_centers,
+        pdf_x,
+        width=np.diff(alpha_edges),
+        facecolor=color,
+        alpha=0.15,
+        edgecolor='none',
+        linewidth=1.2
+    )
+
+    # Plot right marginal PDF
+    ax_right.stairs(
+        pdf_y,
+        Lt_edges,
+        orientation='horizontal',
+        color=color,
+        linewidth=1.8
+    )
+
+    ax_right.barh(
+        y_centers,
+        pdf_y,
+        height=np.diff(Lt_edges),
+        facecolor=color,
+        alpha=0.15,
+        edgecolor='none',
+        linewidth=1.2
+    )
+
+# Plot scatter for all regions in random order
 ax.scatter(
-    lon1, 
-    lat1, 
-    color='w',
-    edgecolor='black', 
-    marker='^', 
-    s=40, 
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE1'
+    x_all[idx_rand],
+    y_all[idx_rand],
+    s=10,
+    c=c_all[idx_rand],
+    alpha=0.225,
+    edgecolors='none'
 )
 
-# Plot the CCE2 mooring point
-ax.scatter(
-    lon2, 
-    lat2, 
-    color='w',  
-    edgecolor='black', 
-    marker='s', 
-    s=40,  
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE2'
-)
-
-# Plot the CCE3 mooring point
-ax.scatter(
-    lon3, 
-    lat3, 
-    color= 'w',  
-    edgecolor='black', 
-    marker='o', 
-    s=40,  
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE3'
-)
-
-# Plot depth contour lines
-ct1 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=levels_ms, 
-    colors='black', 
-    linewidths=0.5, 
-    linestyles='dashed'
-)
-ct2 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=[2000], 
-    colors='black', 
-    linewidths=1, 
-    linestyles='solid'
-)
-ct3 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=levels_is, 
-    colors='black', 
-    linewidths=0.5, 
-    linestyles='dashed'
-)
-ct4 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=[200], 
-    colors='black', 
-    linewidths=1, 
-    linestyles='solid'
-)
-
-# Plot Line 80 CalCOFI transect
-ax.plot(
-    lon_tr,
-    lat_tr,
-    color='k',
-    linestyle= (0, (3, 2)),
-    linewidth=1.5,
-    transform=ccrs.PlateCarree(),
-    zorder=9,
-)
-
-# Plot distance axis along CalCOFI Line 80.0 
-plot_transect_distance_axis(
-    ax,
-    dist_tr,
-    lon_tr,
-    lat_tr,
-    tick_spacing=25,
-    label_spacing=50,
-    tick_length=2.0,
-    linewidth = 1.25,
-    show_labels=False,
-    max_tick_distance=275,
-)
-
-# Set grid ticks 
-set_grid_ticks(
-    ax,
-    xticks=xticks,
-    yticks=yticks,
-    xlabels=False,
-    ylabels=True,
-    grid=True,
-    fontsize=fontsize_g,
-    color='k',
-    lw=1,
-    ls='--',
-    alpha=0.1
-)
-
-# Create colormap
-cax = plt.axes([0.8075, 0.535, 0.02, 0.3])
-cbar = set_cbar(
-    ct,
-    cax,
-    fig,
-    orientation="vertical",
-    extend="both",
-    label=r'Spectral Slope $\alpha$',
-    fontsize=fontsize_g,
-    ticks=ticks_slope, 
-    invert = False
-)
-
-# Set legend
-ax.legend(
-    loc='upper right',
-    bbox_to_anchor=(1.0, 0.905),
-    fontsize=10,
-    framealpha=0.9,
-    edgecolor='black'
-)
-
-# --- Subplot 2 --- # 
-ax = axes[1]
-
-# Plot coastlines and land 
-set_coastlines(
-    ax, 
-    projection, 
-    resolution, 
-    lon_min=lon_min, 
-    lon_max=lon_max, 
-    lat_min=lat_min, 
-    lat_max=lat_max
-) 
-
-# Plot SVF
-ct = ax.contourf(
-    lon, 
-    lat, 
-    svf_low, 
-    levels=levels_svf,
-    transform=ccrs.PlateCarree(),
-    cmap=cmap_svf, 
-    extend='both'
-)
-
-# Overlay a contourf with hatching for the non-significant regions
-ax.contourf(
-    lon,
-    lat,
-    svf_mask,
-    levels=[0.5, 1.5],      
-    hatches=['....'],   
-    colors='none',          
-    zorder=10,              
-    transform=ccrs.PlateCarree()
-)
-
-# Plot the CCE1 mooring point
-ax.scatter(
-    lon1, 
-    lat1, 
-    color='w',
-    edgecolor='black', 
-    marker='^', 
-    s=40, 
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE1'
-)
-
-# Plot the CCE2 mooring point
-ax.scatter(
-    lon2, 
-    lat2, 
-    color='w',  
-    edgecolor='black', 
-    marker='s', 
-    s=40,  
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE2'
-)
-
-# Plot the CCE3 mooring point
-ax.scatter(
-    lon3, 
-    lat3, 
-    color= 'w',  
-    edgecolor='black', 
-    marker='o', 
-    s=40,  
-    transform=ccrs.PlateCarree(),
-    zorder=10, 
-    label='CCE3'
-)
-
-# Plot depth contour lines
-ct1 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=levels_ms, 
-    colors='black', 
-    linewidths=0.5, 
-    linestyles='dashed'
-)
-ct2 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=[2000], 
-    colors='black', 
-    linewidths=1, 
-    linestyles='solid'
-)
-ct3 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=levels_is, 
-    colors='black', 
-    linewidths=0.5, 
-    linestyles='dashed'
-)
-ct4 = ax.contour(
-    lon_b, 
-    lat_b, 
-    -1*(bathy),
-    levels=[200], 
-    colors='black', 
-    linewidths=1, 
-    linestyles='solid'
-)
-
-# Plot Line 80 CalCOFI transect
-ax.plot(
-    lon_tr,
-    lat_tr,
-    color='k',
-    linestyle= (0, (3, 2)),
-    linewidth=1.5,
-    transform=ccrs.PlateCarree(),
-    zorder=9,
-)
-
-# Plot distance axis along CalCOFI Line 80.0 
-plot_transect_distance_axis(
-    ax,
-    dist_tr,
-    lon_tr,
-    lat_tr,
-    tick_spacing=25,
-    label_spacing=50,
-    tick_length=2.0,
-    linewidth = 1.25,
-    show_labels=False,
-    max_tick_distance=275,
-)
-
-# Set grid ticks 
-set_grid_ticks(
-    ax,
-    xticks=xticks,
-    yticks=yticks,
-    xlabels=True,
-    ylabels=True,
-    grid=True,
-    fontsize=fontsize_g,
-    color='k',
-    lw=1,
-    ls='--',
-    alpha=0.1
-)
-
-# Show x-axis ticks on both the top and bottom axes,
-# but display tick labels only on the bottom axis
-ax.xaxis.set_ticks_position('both')
-
-ax.tick_params(
-    axis='x',
-    which='major',
-    top=True,
+# --- Top marginal PDF --- #
+ax_top.tick_params(
+    axis='both',
+    which='both',
     bottom=True,
-    labeltop=False,
-    labelbottom=True,
-    direction='out',
-    length=5,
+    left=False,
+    labelbottom=False,
+    labelleft=False
 )
 
-# Create colormap
-cax = plt.axes([0.8075, 0.14, 0.02, 0.3])
-cbar = set_cbar(
-    ct,
-    cax,
-    fig,
-    orientation="vertical",
-    extend="both",
-    label=r'$\phi_\mathrm{low}$ ($\%$)',
-    fontsize=fontsize_g,
-    ticks=ticks_svf, 
-    invert = False
+for spine in ['top', 'right', 'left']:
+    ax_top.spines[spine].set_visible(False)
+
+
+# --- Right marginal PDF --- #
+ax_right.tick_params(
+    axis='both',
+    which='both',
+    bottom=False,
+    left=True,
+    labelbottom=False,
+    labelleft=False
 )
 
-# Add a 20-km scale bar
-add_scalebar(
-    ax, 
-    length_km=20, 
-    location=(0.925, 0.78),
-    linewidth=1, 
-    text_kwargs=dict(fontsize=14, color='white', weight='bold')
+for spine in ['top', 'right', 'bottom']:
+    ax_right.spines[spine].set_visible(False)
+
+# Remove the top and right spines of the main axis
+ax.spines['top'].set_visible(False)
+ax.spines['right'].set_visible(False)
+
+# Obtain the depth indices for the CCE1 and CCE2 data 
+idx_cce1 = np.argmin(np.abs(depth_cce1 - option_depth))
+idx_cce2 = np.argmin(np.abs(depth_cce2 - option_depth))
+
+# Extract spectral slopes and decorrelation scales
+alpha_cce1 = np.abs(spec_slope_cce1[idx_cce1])
+alpha_cce2 = np.abs(spec_slope_cce2[idx_cce2])
+alpha_stdm_cce1 = spec_slope_stdm_cce1[idx_cce1]
+alpha_stdm_cce2 = spec_slope_stdm_cce2[idx_cce2]
+
+Lt_cce1_plot = Lt_cce1[idx_cce1]
+Lt_cce2_plot = Lt_cce2[idx_cce2]
+Lt_stdm_cce1_plot = Lt_stdm_cce1[idx_cce1]
+Lt_stdm_cce2_plot = Lt_stdm_cce2[idx_cce2]
+
+# Plot observations
+ax.plot(
+    alpha_cce1, Lt_cce1_plot,
+    marker='^', linestyle='none',
+    color='tab:green', markeredgecolor='black',
+    markersize=8, alpha=1, label='CCE1 Obs'
 )
 
-# Label each subplot
-pos = [0.96, 0.94]
-add_corner_label(axes[0], pos, 'A', fontsize = 16)
-add_corner_label(axes[1], pos, 'B', fontsize = 16)
+ax.plot(
+    alpha_cce2, Lt_cce2_plot,
+    marker='s', linestyle='none',
+    color='tab:red', markeredgecolor='black',
+    markersize=8, alpha=1, label='CCE2 Obs'
+)
 
-# Adjust spacing 
-plt.subplots_adjust(hspace=0.075, wspace=0.05)
+# Plot CCE1
+ax.errorbar(
+    alpha_cce1,
+    Lt_cce1_plot,
+    xerr=alpha_stdm_cce1,
+    yerr=Lt_stdm_cce1_plot,
+    fmt='^',
+    markersize=10,
+    color='tab:green',
+    markeredgecolor='k',
+    markeredgewidth=1.5,
+    ecolor='black',
+    elinewidth=1.2,
+    capsize=3,
+    capthick=1.2,
+    alpha=1.0,
+    zorder=10,
+)
+
+# Plot CCE2
+ax.errorbar(
+    alpha_cce2,
+    Lt_cce2_plot,
+    xerr=alpha_stdm_cce2,
+    yerr=Lt_stdm_cce2_plot,
+    fmt='s',
+    markersize=10,
+    color='tab:red',
+    markeredgecolor='k',
+    markeredgewidth=1.5,
+    ecolor='black',
+    elinewidth=1.2,
+    capsize=3,
+    capthick=1.2,
+    alpha=1.0,
+    zorder=10,
+)
+
+# Obtain the indices of the segment duration 
+idx_T_ds = T_months_ds == segment_months
+idx_T_ac = T_months_ac == segment_months
+
+# Plot the theoretical decorrelation scale and spectral slope relationship
+#ax.plot(alpha_values_ds, np.squeeze(T_tilde_upper[idx_T_ds,:]), '--', color='gray', linewidth=1.5, label=r'$\langle T_f \rangle/\pi$')
+ax.plot(alpha_values_ac, np.squeeze(T_tilde[idx_T_ac,:]), '--', color='k', linewidth=1.5, label='Analytic')
+
+# Set axis attributes
+ax.set_xlabel('Spectral Slope')
+ax.set_ylabel('Decorrelation Time Scale (days)')
+ax.set_xlim(0.25, 2.15) 
+ax.set_ylim(4, 24) 
+ax.set_xticks(np.arange(0.25,2+0.25,0.25))
+ax.set_yticks(np.arange(4,24+2,2)) 
+ax.grid(True,linestyle='--',alpha=0.3)
+ax.tick_params(which='both', direction='out', top=False, right=False, left=True, bottom=True, length=5)
+ax.legend(loc='lower left', fontsize=12)
+
+# Add inset showing short-lag autocorrelation
+axins = ax.inset_axes([0.1, 0.55, 0.4, 0.4])
+
+# Plot scatter for all regions in random order
+axins.scatter(
+    x_all[idx_rand],
+    y_all[idx_rand],
+    s=10,
+    c=c_all[idx_rand],
+    alpha=0.25,
+    edgecolors='none'
+)
+
+# Plot the theoretical decorrelation scale and spectral slope relationship
+#axins.plot(alpha_values_ds, np.squeeze(T_tilde_upper[idx_T_ds,:]), '--', color='gray', linewidth=1.5)
+axins.plot(alpha_values_ac, np.squeeze(T_tilde[idx_T_ac,:]), '--', color='k', linewidth=1.5)
+
+# Plot observations
+axins.plot(
+    alpha_cce1, Lt_cce1_plot,
+    marker='^', linestyle='none',
+    color='tab:green', markeredgecolor='black',
+    markersize=5, markeredgewidth=0.5, alpha=1,
+)
+
+axins.plot(
+    alpha_cce2, Lt_cce2_plot,
+    marker='s', linestyle='none',
+    color='tab:red', markeredgecolor='black',
+    markersize=5, markeredgewidth=0.5, alpha=1,
+)
+
+# Plot CCE1
+axins.errorbar(
+    alpha_cce1,
+    Lt_cce1_plot,
+    xerr=alpha_stdm_cce1,
+    yerr=Lt_stdm_cce1_plot,
+    fmt='^',
+    markersize=5,
+    color='tab:green',
+    markeredgecolor='k',
+    markeredgewidth=0.5,
+    ecolor='black',
+    elinewidth=1.2,
+    capsize=3,
+    capthick=1.2,
+    alpha=1.0,
+    zorder=10,
+)
+
+# Plot CCE2
+axins.errorbar(
+    alpha_cce2,
+    Lt_cce2_plot,
+    xerr=alpha_stdm_cce2,
+    yerr=Lt_stdm_cce2_plot,
+    fmt='s',
+    markersize=5,
+    color='tab:red',
+    markeredgecolor='k',
+    markeredgewidth=0.5,
+    ecolor='black',
+    elinewidth=1.2,
+    capsize=3,
+    capthick=1.2,
+    alpha=1.0,
+    zorder=10,
+)
+
+# Set inset axis attributes
+axins.set_xlabel('Spectral Slope',fontsize=fontsize_ins)
+axins.set_ylabel('Decorrelation Time Scale (days)',fontsize=fontsize_ins)
+axins.set_xlim(0, 3)
+axins.set_ylim(0, 35)
+axins.set_xticks(np.arange(0,3+0.5,0.5))
+axins.set_yticks(np.arange(0,35+5,5))
+axins.grid(True, linestyle='--', alpha=0.3)
+axins.tick_params(which='both',direction='out',top=False,right=False,left=True,bottom=True,labelsize=fontsize_ins,length=3)
 
 # Save figure in high resolution 
 fig.savefig(
@@ -608,6 +605,26 @@ fig.savefig(
     transparent=False
 )
 
+# -----------------------------------------------------------------------------
+# Compute Pearson correlation between spectral slope and decorrelation scale
+# -----------------------------------------------------------------------------
 
+# Compute correlation across the entire study domain
+r_all = np.corrcoef(alpha_data[valid], Lt_data[valid])[0, 1]
 
+print(f'All Water Depths: r = {r_all:.3f}, N = {np.sum(valid)}')
 
+# Compute correlation for each bathymetric region
+for mask, color, label in regions:
+
+    # Select valid grid points within the region
+    select = valid & np.ma.filled(mask, False)
+
+    # Extract spectral slope and decorrelation scale
+    x = alpha_data[select]
+    y = Lt_data[select]
+
+    # Compute Pearson correlation coefficient
+    r = np.corrcoef(x, y)[0, 1]
+
+    print(f'{label}: r = {r:.3f}, N = {len(x)}')

@@ -9,7 +9,7 @@
 #   Luke Colosi
 #
 # Created:
-#   2026-10-23
+#   2026-11-17
 # =============================================================================
 
 # Import libraries 
@@ -19,6 +19,8 @@ import numpy as np
 import matplotlib.pyplot as plt 
 from netCDF4 import Dataset
 import cmocean.cm as cmo
+import matplotlib.colors as mcolors
+import matplotlib.ticker as mticker
 import matplotlib.transforms as transforms
 
 # Set path to project root directory
@@ -65,13 +67,12 @@ from plotting import add_corner_label
 
 # Set processing parameters
 option_data        = 'density'    
-option_interannual = 'gaussian' 
+option_interannual = 'linear' 
 option_detrend_seg = "detrend"
 option_averaging   = "weighted"
-option_plot        = "linear"
 segment_months     = 6
-option_depth       = 10 
-option_slope_range = [182.5, 4.0]  
+option_depth       = 9.6
+option_slope_range = [182.5, 4.0]      
 
 # Label segment processing 
 seg_proc = "none" if option_detrend_seg is None else option_detrend_seg
@@ -86,76 +87,72 @@ plt.rcParams.update({
 })
 
 # -----------------------------------------------------------------------------
-# Load CCE autocorrelation and spectral data
+# Load MITgcm autocorrelation and spectral data
 # -----------------------------------------------------------------------------
 
-# --- CCE Autocorrelation Data --- # 
+# --- MITgcm Autocorrelation Data --- # 
 
 # Set path to processed regional MITgcm data
-PATH_processed_cce1 = PATH_data / "cce" / "cce1" / "processed"
-PATH_processed_cce2 = PATH_data / "cce" / "cce2" / "processed"
+PATH_processed = PATH_data / "mitgcm" / "mooring" / "processed"
 
 # Obtain filename paths
-filename_cce1 = PATH_processed_cce1 / f"cce1_decor_scale_{option_data}_hrly_mooring_{option_interannual}_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
-filename_cce2 = PATH_processed_cce2 / f"cce2_decor_scale_{option_data}_hrly_mooring_{option_interannual}_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+filename_mitgcm = PATH_processed / f"mitgcm_decor_scale_{option_data}_hrly_mooring_linear_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
 
 # Generate the nc data structure
-nc_cce1 = Dataset(filename_cce1, 'r')
-nc_cce2 = Dataset(filename_cce2, 'r')
+nc = Dataset(filename_mitgcm, 'r')
 
 # Extract data variables
-depth_cce1    = nc_cce1.variables['depth'][:]
-Lt_cce1       = nc_cce1.variables['decor_scale'][:]
-Lt_stdm_cce1  = nc_cce1.variables['decor_scale_stdm'][:]
-
-depth_cce2    = nc_cce2.variables['depth'][:]
-Lt_cce2       = nc_cce2.variables['decor_scale'][:]
-Lt_stdm_cce2  = nc_cce2.variables['decor_scale_stdm'][:]
+site    = nc.variables['site'][:]
+depth   = nc.variables['depth'][:]
+Lt      = nc.variables['decor_scale'][:]
+Lt_stdm = nc.variables['decor_scale_stdm'][:]
 
 # Close the netcdf file
-nc_cce1.close()
-nc_cce2.close()
+nc.close()
 
-# --- CCE Spectral Data --- # 
+# --- MITgcm Spectral Data --- # 
 
 # Obtain filename paths
-filename_cce1 = PATH_processed_cce1 / f"cce1_spectra_{option_data}_hrly_mooring_{option_interannual}_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
-filename_cce2 = PATH_processed_cce2 / f"cce2_spectra_{option_data}_hrly_mooring_{option_interannual}_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+filename_mitgcm = PATH_processed / f"mitgcm_spectra_{option_data}_hrly_mooring_{option_interannual}_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
 
 # Generate the nc data structure
-nc_cce1 = Dataset(filename_cce1, 'r')
-nc_cce2 = Dataset(filename_cce2, 'r')
+nc = Dataset(filename_mitgcm, 'r')
 
 # Extract data variables
-freq_cce1     = nc_cce1.variables['freq'][:]
-psd_cce1      = nc_cce1.variables['PSD'][:]
-psd_CI_cce1   = nc_cce1.variables['PSD_CI'][:]
-svf_cce1      = nc_cce1.variables['SVF'][:]
-svf_stdm_cce1 = nc_cce1.variables['SVF_stdm'][:]
-
-freq_cce2     = nc_cce2.variables['freq'][:]
-psd_cce2      = nc_cce2.variables['PSD'][:]
-psd_CI_cce2   = nc_cce2.variables['PSD_CI'][:]
-svf_cce2      = nc_cce2.variables['SVF'][:]
-svf_stdm_cce2 = nc_cce2.variables['SVF_stdm'][:]
+var      = nc.variables['VAR'][:]
+svf      = nc.variables['SVF'][:]
+svf_stdm = nc.variables['SVF_stdm'][:]
 
 # Close the netcdf file
-nc_cce1.close()
-nc_cce2.close()
+nc.close()
 
-# --- CCE Mooring latitudes --- #
-cce_lat  = np.array([33.457, 34.3075, 34.44825228022894])  
+# --- Mixed Layer Depth ---# 
+
+# Obtain filename path
+filename_mld = PATH_processed / f"mitgcm_proc_density_hrly_mooring.nc"
+
+# Generate the nc data structure
+nc = Dataset(filename_mld, 'r')
+
+# Extract data variables
+mld = nc.variables['MLD'][:]
+
+# Close the netcdf file
+nc.close()
+
+# -----------------------------------------------------------------------------
+# Compute the time mean and standard deviation mixed layer depth 
+# -----------------------------------------------------------------------------
+
+mld_mean = np.ma.mean(mld,axis=1)
+mld_std = np.ma.std(mld,axis=1,ddof=1)
 
 # -----------------------------------------------------------------------------
 # Plot decorrelation time scale, SVF and frequency spectra   
 # -----------------------------------------------------------------------------
 
 # Set plotting parameters
-cce1_standard_depth = np.array([10, 20, 30, 40, 60, 75, 150])
-cce2_standard_depth = np.array([7, 15, 25, 45, 75])
-psd_colors_cce1     = np.flipud(cmo.haline(np.linspace(0, 1, 7)))
-psd_colors_cce2     = np.flipud(cmo.haline(np.linspace(0, 1, 5)))
-period_bounds       = [4.0, 30.0, 182.5]
+period_bounds = [4.0, 30.0, 182.5]
 svf_bands = ['low', 'mid', 'high']
 svf_colors = {
     'low': 'tab:green',
@@ -168,93 +165,52 @@ svf_labels = {
     'high': r'$\phi_\mathrm{high}$',
 }
 
-# Set earth's rotation rate (rad/s)
-omega = 7.2921159e-5
-
-# Set the tidal and Coriolis frequencies in cpd
-f_K1 = 1.00274
-f_M2 = 1.93227
-f_coriolis = 2 * omega * np.sin(np.deg2rad(cce_lat)) / (2 * np.pi) * 86400
+# Set the positive depth values for plotting
+depth_pos = np.abs(depth)
 
 # Create figure
-fig, axes = plt.subplots(2,2,figsize=(14,12),gridspec_kw={'width_ratios': [1.5, 1]}) 
+fig, axes = plt.subplots(3,2,figsize=(13,12),gridspec_kw={'width_ratios': [1, 1]}) 
 
 # --- Subplot 1 --- # 
 ax = axes[0,0]
 
-# Add tidal and Coriolis frequencies
-ax.axvline(f_K1, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_M2, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_coriolis[0], color='k', linestyle='--', linewidth=1.0)
+# Plot the mean mixed layer depth 
+ax.axhline(mld_mean[0], ls='--', lw=1.25, color='#008C95', alpha=1)
 
-# Add frequency labels
-ax.annotate(r'$\mathrm{K}_1$', xy=(f_K1, ax.get_ylim()[1]), xytext=(-8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
+# Plot the range of mixed layer depths (1 standard deviation)
+ax.fill_between([0, 25], mld_mean[0] - mld_std[0], mld_mean[0] + mld_std[0], color='#008C95', alpha=0.15, edgecolor='none',linewidth=0)
 
-ax.annotate(r'$f$', xy=(f_coriolis[0], ax.get_ylim()[1]), xytext=(5, 43), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
-
-ax.annotate(r'$\mathrm{M}_2$', xy=(f_M2, ax.get_ylim()[1]), xytext=(8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
-
-# Loop through depths 
-for i, idepth in enumerate(depth_cce1):
-
-    # Obtain the frequency spectrum and its confidence interval at the ith depth 
-    ipsd    = psd_cce1[i,:]
-    ipsd_CI = psd_CI_cce1[i,:,:]
-
-    # Plot the frequency spectra at each depth
-    ax.loglog(freq_cce1[1:], ipsd[1:], '-', lw = 1, color=psd_colors_cce1[i], label=rf'z = {np.abs(idepth):.0f} m')
-    ax.fill_between(freq_cce1[1:], ipsd_CI[1:,0], ipsd_CI[1:,1], color=psd_colors_cce1[i], alpha=0.15, edgecolor='none',linewidth=0)
+# Plot the absolute variance for low, mid, and high frequency bands at CCE1
+ax.semilogx(var[0,:,0], depth_pos, '-', color='tab:green', linewidth=2)
+ax.semilogx(var[0,:,1], depth_pos, '-', color='tab:red', linewidth=2)
+ax.semilogx(var[0,:,2], depth_pos, '-', color='tab:blue', linewidth=2)
 
 # Set axis attributes
-ax.set_ylabel(r'PSD ($\mathrm{kg}^2/\mathrm{m}^6/\mathrm{cycle}/\mathrm{day}$)')
-ax.set_xlim(4*10**(-3), 1.5*10**1)
-ax.set_ylim(1*10**(-6),1*10**1)
-ax.set_xticklabels([])
-ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(axis='x',
-               which='major',
-               top=True, 
-               bottom=True, 
-               direction='out', 
-               length=3.5)
-ax.tick_params(axis='x',
-               which='minor',
-               top=True, 
-               bottom=True,  
-               direction='out', 
-               length=2)
-ax.legend(loc='center', bbox_to_anchor=(0.89, 0.725), fontsize=10)
+ax.set_ylabel('Depth (m)')
+ax.set_xlim(10**(-4), 10**(-1))
+ax.set_ylim(0,200)
+ax.set_yticks(np.arange(0,200+25,25))
+ax.set_xscale('log')
+ax.set_xticklabels([]) 
+ax.invert_yaxis()
+ax.grid(which='both',linestyle='--',alpha=0.1,color='k')
 
 # --- Subplot 2 --- # 
 ax = axes[0,1]
 
+# Plot the mean mixed layer depth 
+ax.axhline(mld_mean[0], ls='--', lw=1.25, color='#008C95', alpha=1)
+
+# Plot the range of mixed layer depths (1 standard deviation)
+ax.fill_between([0, 25], mld_mean[0] - mld_std[0], mld_mean[0] + mld_std[0], color='#008C95', alpha=0.15, edgecolor='none',linewidth=0)
+
 # Plot the depth profile of the decorrelation time scale at CCE1
-ax.plot(Lt_cce1, np.abs(depth_cce1), '.-', color='k', linewidth=1.5, zorder=4)
+ax.plot(Lt[0,:], depth_pos, '-', color='k', linewidth=1.5, zorder=4)
 
 # Plot standard error of the mean
-ax.fill_betweenx(np.abs(depth_cce1), Lt_cce1 - Lt_stdm_cce1, Lt_cce1 + Lt_stdm_cce1, color='k', alpha=0.15)
-
-# Set left edge x-position 
-x_left = ax.get_xlim()[0] -13
-
-# Plot the sensor depths 
-ax.plot(
-    np.full_like(cce1_standard_depth, x_left),
-    cce1_standard_depth,
-    marker='d', 
-    linestyle='None',
-    color='k', 
-    markersize=5, 
-    alpha = 1, 
-    clip_on=False,
-    label='Standard depths'  
-)
+ax.fill_betweenx(depth_pos, Lt[0,:] - Lt_stdm[0,:], Lt[0,:] + Lt_stdm[0,:], color='k', alpha=0.15, edgecolor='none',linewidth=0)
 
 # Set axis attributes
-ax.set_ylabel('Depth (m)')
 ax.set_xlim(0,25)
 ax.set_ylim(0, 200)
 ax.set_xticks(np.arange(0,25+5,5))
@@ -265,7 +221,7 @@ ax.tick_params(top=False,
                bottom=True, 
                left=True, 
                right=False, 
-               labelleft=True,
+               labelleft=False,
                direction='out', 
                length=3.5)
 ax.grid(axis='y',linestyle='--',alpha=0.3)
@@ -276,9 +232,9 @@ ax_svf = ax.twiny()
 # Loop through spectral bands
 for iband, band in enumerate(svf_bands):
 
-    # Extract SVF and its uncertainty for CCE2
-    values = svf_cce1[:, iband]
-    errors = svf_stdm_cce1[:, iband]
+    # Extract SVF and its uncertainty for CCE1
+    values = svf[0, :, iband]
+    errors = svf_stdm[0, :, iband]
 
     # Set color
     color = svf_colors[band]
@@ -286,8 +242,7 @@ for iband, band in enumerate(svf_bands):
     # Plot spectral variance fraction as a function of depth
     line, = ax_svf.plot(
         values,
-        np.abs(depth_cce1),
-        '.-',
+        np.abs(depth),
         color=color,
         linewidth=1.8,
         label=svf_labels[band],
@@ -296,19 +251,19 @@ for iband, band in enumerate(svf_bands):
 
     # Plot uncertainty envelope (+/- 1 standard error)
     ax_svf.fill_betweenx(
-        np.abs(depth_cce1),
+        np.abs(depth),
         values - errors,
         values + errors,
         color=color,
         alpha=0.15,
-        linewidth=0,
+        linewidth=0.5,
         zorder=3,
     )
 
 # Set axis attributes for SVF
-ax_svf.set_xlabel(r'$\phi$ ($\%$)')
 ax_svf.set_xlim(0,90)
 ax_svf.set_xticks(np.arange(0, 91, 10))
+ax_svf.set_xlabel(r'$\phi$ ($\%$)')
 ax_svf.xaxis.set_ticks_position('top')
 ax_svf.xaxis.set_label_position('top')
 ax_svf.tick_params(axis='x', 
@@ -323,80 +278,149 @@ ax_svf.invert_yaxis()
 # --- Subplot 3 --- # 
 ax = axes[1,0]
 
-# Add tidal and Coriolis frequencies
-ax.axvline(f_K1, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_M2, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_coriolis[0], color='k', linestyle='--', linewidth=1.0)
+# Plot the mean mixed layer depth 
+ax.axhline(mld_mean[1], ls='--', lw=1.25, color='#008C95', alpha=1)
 
-# Add frequency labels
-ax.annotate(r'$\mathrm{K}_1$', xy=(f_K1, ax.get_ylim()[1]), xytext=(-8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
+# Plot the range of mixed layer depths (1 standard deviation)
+ax.fill_between([0, 25], mld_mean[1] - mld_std[1], mld_mean[1] + mld_std[1], color='#008C95', alpha=0.15, edgecolor='none',linewidth=0)
 
-ax.annotate(r'$f$', xy=(f_coriolis[0], ax.get_ylim()[1]), xytext=(5, 43), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
-
-ax.annotate(r'$\mathrm{M}_2$', xy=(f_M2, ax.get_ylim()[1]), xytext=(8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
-
-# Loop through depths 
-for i, idepth in enumerate(depth_cce2):
-
-    # Obtain the frequency spectrum and its confidence interval at the ith depth 
-    ipsd    = psd_cce2[i,:]
-    ipsd_CI = psd_CI_cce2[i,:,:]
-
-    # Plot the frequency spectra at each depth
-    ax.loglog(freq_cce2[1:], ipsd[1:], '-', lw = 1, color=psd_colors_cce2[i], label=rf'z = {np.abs(idepth):.0f} m')
-    ax.fill_between(freq_cce2[1:], ipsd_CI[1:,0], ipsd_CI[1:,1], color=psd_colors_cce2[i], alpha=0.15, edgecolor='none',linewidth=0)
+# Plot the absolute variance for low, mid, and high frequency bands at CCE2
+ax.semilogx(var[1,:,0], depth_pos, '-', color='tab:green', linewidth=2)
+ax.semilogx(var[1,:,1], depth_pos, '-', color='tab:red', linewidth=2)
+ax.semilogx(var[1,:,2], depth_pos, '-', color='tab:blue', linewidth=2)
 
 # Set axis attributes
-ax.set_xlabel('Frequency (cpd)')
-ax.set_ylabel(r'PSD ($\mathrm{kg}^2/\mathrm{m}^6/\mathrm{cycle}/\mathrm{day}$)')
-ax.set_xlim(4*10**(-3), 1.5*10**1)
-ax.set_ylim(1*10**(-6),1*10**1)
-ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(axis='x',
-               which='major',
-               top=True, 
-               bottom=True, 
-               direction='out', 
-               length=3.5)
-ax.tick_params(axis='x',
-               which='minor',
-               top=True, 
-               bottom=True,  
-               direction='out', 
-               length=2)
-ax.legend(loc='center', bbox_to_anchor=(0.89, 0.77), fontsize=10)
+ax.set_ylabel('Depth (m)')
+ax.set_xlim(10**(-4), 10**(-1))
+ax.set_ylim(0,200)
+ax.set_yticks(np.arange(0,200+25,25))
+ax.set_xscale('log')
+ax.set_xticklabels([])
+ax.invert_yaxis()
+ax.grid(which='both',linestyle='--',alpha=0.1,color='k')
 
 # --- Subplot 4 --- # 
 ax = axes[1,1]
 
+# Plot the mean mixed layer depth 
+ax.axhline(mld_mean[1], ls='--', lw=1.25, color='#008C95', alpha=1)
+
+# Plot the range of mixed layer depths (1 standard deviation)
+ax.fill_between([0, 25], mld_mean[1] - mld_std[1], mld_mean[1] + mld_std[1], color='#008C95', alpha=0.15, edgecolor='none',linewidth=0)
+
 # Plot the depth profile of the decorrelation time scale at CCE1
-lt_line, = ax.plot(Lt_cce2, np.abs(depth_cce2), '.-', color='k', linewidth=1.5, zorder=4, label=r'$\overline{\mathcal{T}}$')
+ax.plot(Lt[1,:], depth_pos, '-', color='k', linewidth=1.5, zorder=4)
 
 # Plot standard error of the mean
-lt_error = ax.fill_betweenx(np.abs(depth_cce2), Lt_cce2 - Lt_stdm_cce2, Lt_cce2 + Lt_stdm_cce2, color='k', alpha=0.15, label=r'$\sigma_{\overline{\mathcal{T}}}$')
-
-# Set left edge x-position 
-x_left = ax.get_xlim()[0] - 5
-
-# Plot the sensor depths 
-std_depths, = ax.plot(
-    np.full_like(cce2_standard_depth, x_left),
-    cce2_standard_depth,
-    marker='d', 
-    linestyle='None',
-    color='k', 
-    markersize=5, 
-    alpha = 1, 
-    clip_on=False,
-    label='Standard depths'
-)
+ax.fill_betweenx(depth_pos, Lt[1,:] - Lt_stdm[1,:], Lt[1,:] + Lt_stdm[1,:], color='k', alpha=0.15, edgecolor='none',linewidth=0)
 
 # Set axis attributes
+ax.set_xlim(0,25)
+ax.set_ylim(0, 200)
+ax.set_xticks(np.arange(0,25+5,5))
+ax.set_yticks(np.arange(0,200+25,25))
+ax.set_xticklabels([])
+ax.invert_yaxis()
+ax.tick_params(top=False, 
+               bottom=True, 
+               left=True, 
+               right=False, 
+               labelleft=False,
+               direction='out', 
+               length=3.5)
+ax.grid(axis='y',linestyle='--',alpha=0.3)
+
+# --- Create top axis for SVF --- #
+ax_svf = ax.twiny()
+
+# Loop through spectral bands
+for iband, band in enumerate(svf_bands):
+
+    # Extract SVF and its uncertainty for CCE2
+    values = svf[1, :, iband]
+    errors = svf_stdm[1, :, iband]
+
+    # Set color
+    color = svf_colors[band]
+
+    # Plot spectral variance fraction as a function of depth
+    line, = ax_svf.plot(
+        values,
+        np.abs(depth),
+        color=color,
+        linewidth=1.8,
+        label=svf_labels[band],
+        zorder=4,
+    )
+
+    # Plot uncertainty envelope (+/- 1 standard error)
+    ax_svf.fill_betweenx(
+        np.abs(depth),
+        values - errors,
+        values + errors,
+        color=color,
+        alpha=0.15,
+        linewidth=0,
+        zorder=3,
+    )
+
+# Set axis attributes for SVF
+ax_svf.set_xlim(0,90)
+ax_svf.set_xticks(np.arange(0, 91, 10))
+ax_svf.xaxis.set_ticks_position('top')
+ax_svf.xaxis.set_label_position('top')
+ax_svf.tick_params(axis='x', 
+                   which='major',
+                   top=True, 
+                   bottom=False,
+                   direction='out', 
+                   length=3.5)
+ax_svf.set_ylim(0, 200)
+ax_svf.invert_yaxis()
+ax_svf.set_xticklabels([])
+
+# --- Subplot 5 --- # 
+ax = axes[2,0]
+
+# Plot the mean mixed layer depth 
+mld_line = ax.axhline(mld_mean[2], ls='--', lw=1.25, color='#008C95', alpha=1)
+
+# Plot the range of mixed layer depths (1 standard deviation)
+mld_error = ax.fill_between([0, 25], mld_mean[2] - mld_std[2], mld_mean[2] + mld_std[2], color='#008C95', alpha=0.15, edgecolor='none',linewidth=0)
+
+# Plot the absolute variance for low, mid, and high frequency bands at CCE1
+ax.semilogx(var[2,:,0], depth_pos, '-', color='tab:green', linewidth=2, label=r'$\sigma^2_\mathrm{low}$')
+ax.semilogx(var[2,:,1], depth_pos, '-', color='tab:red', linewidth=2, label=r'$\sigma^2_\mathrm{mid}$')
+ax.semilogx(var[2,:,2], depth_pos, '-', color='tab:blue', linewidth=2, label=r'$\sigma^2_\mathrm{high}$')
+
+# Set axis attributes
+ax.set_xlabel(r'$\sigma^2$ ($\mathrm{kg}^2/\mathrm{m}^6$)')
 ax.set_ylabel('Depth (m)')
-ax.set_xlabel('Decorrelation Scale (days)')
+ax.set_xlim(10**(-4), 10**(-1))
+ax.set_ylim(0,200)
+ax.set_yticks(np.arange(0,200+25,25))
+ax.set_xscale('log')
+ax.invert_yaxis()
+ax.grid(which='both',linestyle='--',alpha=0.1,color='k')
+ax.legend(loc='lower center', fontsize=11, ncol=3)
+
+# --- Subplot 6 --- # 
+ax = axes[2,1]
+
+# Plot the mean mixed layer depth 
+mld_line = ax.axhline(mld_mean[2], ls='--', lw=1.25, color='#008C95', alpha=1, label=r"$\overline{z}_{mld}$")
+
+# Plot the range of mixed layer depths (1 standard deviation)
+mld_error = ax.fill_between([0, 25], mld_mean[2] - mld_std[2], mld_mean[2] + mld_std[2], color='#008C95', alpha=0.15, edgecolor='none',linewidth=0, label=r"$\sigma_{z_{mld}}$")
+
+# Plot the depth profile of the decorrelation time scale at CCE1
+lt_line, = ax.plot(Lt[2,:], depth_pos, '-', color='k', linewidth=1.5, zorder=4, label=r'$\overline{\mathcal{T}}$')
+
+# Plot standard error of the mean
+lt_error = ax.fill_betweenx(depth_pos, Lt[2,:] - Lt_stdm[2,:], Lt[2,:] + Lt_stdm[2,:], color='k', alpha=0.15, label=r'$\sigma_{\overline{\mathcal{T}}}$', edgecolor='none',linewidth=0)
+
+# Set axis attributes
+ax.set_xlabel('Decorrelation scale (days)')
 ax.set_xlim(0,25)
 ax.set_ylim(0, 200)
 ax.set_xticks(np.arange(0,25+5,5))
@@ -406,7 +430,7 @@ ax.tick_params(top=False,
                bottom=True, 
                left=True, 
                right=False, 
-               labelleft=True,
+               labelleft=False,
                direction='out', 
                length=3.5)
 ax.grid(axis='y',linestyle='--',alpha=0.3)
@@ -421,8 +445,8 @@ svf_handles = []
 for iband, band in enumerate(svf_bands):
 
     # Extract SVF and its uncertainty for CCE3
-    values = svf_cce2[:, iband]
-    errors = svf_stdm_cce2[:, iband]
+    values = svf[2, :, iband]
+    errors = svf_stdm[2, :, iband]
 
     # Set color
     color = svf_colors[band]
@@ -430,8 +454,7 @@ for iband, band in enumerate(svf_bands):
     # Plot spectral variance fraction as a function of depth
     line, = ax_svf.plot(
         values,
-        np.abs(depth_cce2),
-        '.-',
+        np.abs(depth),
         color=color,
         linewidth=1.8,
         label=svf_labels[band],
@@ -440,7 +463,7 @@ for iband, band in enumerate(svf_bands):
 
     # Plot uncertainty envelope (+/- 1 standard error)
     ax_svf.fill_betweenx(
-        np.abs(depth_cce2),
+        np.abs(depth),
         values - errors,
         values + errors,
         color=color,
@@ -463,76 +486,36 @@ ax_svf.tick_params(axis='x',
                    bottom=False,
                    direction='out', 
                    length=3.5)
-ax_svf.set_ylim(0, 200)
-ax_svf.invert_yaxis()
 ax_svf.set_xticklabels([])
 
+# Match shared y-axis orientation
+ax_svf.set_ylim(0, 200)
+ax_svf.invert_yaxis()
+
 # Combine decorrelation scale and SVF legend handles
-legend_handles = [lt_line, lt_error, std_depths] + svf_handles
+legend_handles = [lt_line, lt_error, mld_line, mld_error] + svf_handles
 
 # Add a legend
 ax_svf.legend(handles=legend_handles,
-              loc='center',
-              bbox_to_anchor=(0.23, 0.17),
+              loc='lower center',
+              #bbox_to_anchor=(0.28, 0.19),
               fontsize=11,
               frameon=True,
               framealpha=0.85,
-              title_fontsize=11)
-
-# Initialize counter
-cn = 0
-
-# Plot spectral band boundaries on the depth spectra
-for ax in axes[:, 0]:
-
-    # Loop through spectral band boundaries
-    for period in period_bounds:
-
-        # Convert period to frequency
-        f = 1.0 / period
-
-        # Plot spectral band boundary
-        ax.axvline(
-            x=f,
-            color='k',
-            linestyle='--',
-            linewidth=0.9,
-            alpha=0.7,
-            zorder=5
-        )
-
-        if cn == 1:  
-
-            # Label spectral band boundary
-            ax.text(
-                f, 0.01,
-                rf'${period:g}$ days',
-                transform=transforms.offset_copy(
-                    ax.get_xaxis_transform(),
-                    fig=fig,
-                    x=3, y=0,
-                    units='points'
-                ),
-                ha='left',
-                va='bottom',
-                rotation=90,
-                fontsize=13,
-                color='k',
-                zorder=6
-            )
-
-    # Increment counter
-    cn += 1
+              title_fontsize=11, 
+              ncol=2)
 
 # Label each subplot
-ax1, ax2, ax3, ax4 = axes.flatten() 
-add_corner_label(ax1, [0.96,0.945], 'A', fontsize = fontsize)
-add_corner_label(ax2, [0.9425,0.945], 'B', fontsize = fontsize)
-add_corner_label(ax3, [0.96,0.945], 'C', fontsize = fontsize)
-add_corner_label(ax4, [0.9425,0.945], 'D', fontsize = fontsize)
+ax1, ax2, ax3, ax4, ax5, ax6 = axes.flatten() 
+add_corner_label(ax1, [0.96,0.08], 'A', fontsize = fontsize)
+add_corner_label(ax2, [0.945,0.08], 'B', fontsize = fontsize)
+add_corner_label(ax3, [0.96,0.08], 'C', fontsize = fontsize)
+add_corner_label(ax4, [0.945,0.08], 'D', fontsize = fontsize)
+add_corner_label(ax5, [0.96,0.08], 'E', fontsize = fontsize)
+add_corner_label(ax6, [0.945,0.08], 'F', fontsize = fontsize)
 
 # Adjust figure spacing
-plt.subplots_adjust(hspace=0.06, wspace=0.18)
+plt.subplots_adjust(hspace=0.08, wspace=0.05)
 
 # Save figure in high resolution 
 fig.savefig(
@@ -543,3 +526,9 @@ fig.savefig(
     pad_inches=0.1,
     transparent=False
 )
+
+
+
+
+
+
