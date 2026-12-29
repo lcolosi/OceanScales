@@ -178,7 +178,7 @@ psd_CI_cce2   = nc_cce2.variables['PSD_CI'][:]
 cce_lat  = np.array([33.457, 34.3075, 34.44825228022894])  
 
 # -----------------------------------------------------------------------------
-# Obtain the time series at the specified depth for each mooring
+# Obtain the autocorrelation and spectrum at the specified depth for each mooring
 # -----------------------------------------------------------------------------
 
 # Set index for the depth of interest
@@ -187,6 +187,14 @@ depth_cce1_index =  np.abs(np.abs(depth_cce1) - option_depth).argmin()
 depth_cce2_index =  np.abs(np.abs(depth_cce2) - option_depth).argmin()
 
 # Extract the data at the specified depth
+Lt_m_depth    = Lt_m[:,depth_m_index]
+Lt_cce1_depth = Lt_cce1[depth_cce1_index]
+Lt_cce2_depth = Lt_cce2[depth_cce2_index]
+
+Lt_stdm_m_depth    = Lt_stdm_m[:,depth_m_index]
+Lt_stdm_cce1_depth = Lt_stdm_cce1[depth_cce1_index]
+Lt_stdm_cce2_depth = Lt_stdm_cce2[depth_cce2_index]
+
 autocorr_m_depth    = autocorr_m[:,depth_m_index,:]
 autocorr_cce1_depth = autocorr_cce1[depth_cce1_index,:]
 autocorr_cce2_depth = autocorr_cce2[depth_cce2_index,:]
@@ -294,7 +302,7 @@ for key in datasets:
         Lt_analytic[key][i] = Lt
 
 # -----------------------------------------------------------------------------
-# Plot decorrelation time scales at mooring locations 
+# Plot spectra and autocorrelations at mooring locations 
 # -----------------------------------------------------------------------------
 
 # Find the zero lag index 
@@ -333,149 +341,19 @@ def slope_label(key, i=0):
     stdm = spec_stdm[key][i]
     return rf'$\alpha = {alpha:.2f} \pm {stdm:.2f}$'
 
+def decor_label(Lt, stdm=None):
+    Lt = np.asarray(Lt).item()
+    if stdm is None:
+        return rf'$\mathcal{{T}} = {Lt:.1f}$'
+    stdm = np.asarray(stdm).item()
+    return rf'$\overline{{\mathcal{{T}}}} = {Lt:.1f} \pm {stdm:.1f}$'
+
 # Create figure
 fig, axes = plt.subplots(2,3,figsize=(20, 10))
 ax_flat = axes.flatten()
 
 # --- Subplot 1 --- # 
 ax = ax_flat[0]
-
-# Plot the zero line 
-ax.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=1)
-
-# Plot the mean autocorrelation at CCE1 for the model and observations
-ax.plot(time_lag_m_pos, autocorr_m_depth_pos[0,:], '-', color='dimgray', linewidth=1.5, label='Model')
-ax.plot(time_lag_cce1_pos, autocorr_cce1_depth_pos, '-', color='tab:green', linewidth=1.5, label='Obs')
-
-# Plot the analytic autocorrelation for the specified slope and duration
-ax.plot(tau, autocorr_analytic['cce1_m'][0,:], '--', color='k', linewidth=1.5, label='Analytic')
-
-# Set axis attributes
-ax.set_xlabel('Time Lag (days)')
-ax.set_ylabel('Autocorrelation')
-ax.set_xlim(-10,x_max)
-ax.set_ylim(-0.45, 1.1)
-ax.set_xticks(np.arange(0,x_max+dx,dx))
-ax.set_yticks(np.arange(-0.25,1.0+ 0.25, 0.25))
-ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(which='both', direction='out', top=False, right=True, left=True, bottom=True, length=5)
-ax.legend(loc='lower right', fontsize=12)
-
-# Add inset showing short-lag autocorrelation
-axins = ax.inset_axes([0.35, 0.55, 0.45, 0.42])
-
-# Plot the zero line 
-axins.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=0.75)
-
-# Plot the mean autocorrelation
-axins.plot(time_lag_m_pos, autocorr_m_depth_pos[0,:], '-', color='dimgray', linewidth=1.5)
-axins.plot(time_lag_cce1_pos, autocorr_cce1_depth_pos, '-', color='tab:green', linewidth=1.5)
-
-# Plot the analytic autocorrelation for the specified slope and duration
-axins.plot(tau, autocorr_analytic['cce1_m'][0,:], '--', color='k', linewidth=1.5)
-
-# Set inset axis attributes
-axins.set_xlabel('Time Lag (days)',fontsize=fontsize_ins)
-axins.set_ylabel('Autocorrelation',fontsize=fontsize_ins)
-axins.set_xlim(0, 22)
-axins.set_ylim(-0.1,1.05)
-axins.set_xticks(np.arange(0, 22+2, 2))
-axins.set_yticks(np.arange(0,1+0.25,0.25))
-axins.grid(True, linestyle='--', alpha=0.3)
-axins.tick_params(which='both',direction='out',top=False,right=False,left=True,bottom=True,labelsize=fontsize_ins,length=3)
-
-# --- Subplot 2 --- # 
-ax = ax_flat[1]
-
-# Plot the zero line 
-ax.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=1)
-
-# Plot the mean autocorrelation at CCE1 for the model and observations
-ax.plot(time_lag_m_pos, autocorr_m_depth_pos[1,:], '-', color='dimgray', linewidth=1.5)
-ax.plot(time_lag_cce2_pos, autocorr_cce2_depth_pos, '-', color='tab:red', linewidth=1.5)
-
-# Plot the analytic autocorrelation for the specified slope and duration
-ax.plot(tau, autocorr_analytic['cce2_m'][0,:], '--', color='k', linewidth=1.5)
-
-# Set axis attributes
-ax.set_xlabel('Time Lag (days)')
-ax.set_xlim(-10,x_max)
-ax.set_ylim(-0.45, 1.1)
-ax.set_xticks(np.arange(0,x_max+dx,dx))
-ax.set_yticks(np.arange(-0.25,1.0+ 0.25, 0.25))
-ax.set_yticklabels([])
-ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(which='both', direction='out', top=False, right=False, left=True, bottom=True, length=5)
-
-# Add inset showing short-lag autocorrelation
-axins = ax.inset_axes([0.35, 0.55, 0.45, 0.42])
-
-# Plot the zero line 
-axins.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=0.75)
-
-# Plot the mean autocorrelation
-axins.plot(time_lag_m_pos, autocorr_m_depth_pos[1,:], '-', color='dimgray', linewidth=1.5)
-axins.plot(time_lag_cce2_pos, autocorr_cce2_depth_pos, '-', color='tab:red', linewidth=1.5)
-
-# Plot the analytic autocorrelation for the specified slope and duration
-axins.plot(tau, autocorr_analytic['cce2_m'][0,:], '--', color='k', linewidth=1.5)
-
-# Set inset axis attributes
-axins.set_xlabel('Time Lag (days)',fontsize=fontsize_ins)
-axins.set_ylabel('Autocorrelation',fontsize=fontsize_ins)
-axins.set_xlim(0, 22)
-axins.set_ylim(-0.1,1.05)
-axins.set_xticks(np.arange(0, 22+2, 2))
-axins.set_yticks(np.arange(0,1+0.25,0.25))
-axins.grid(True, linestyle='--', alpha=0.3)
-axins.tick_params(which='both',direction='out',top=False,right=False,left=True,bottom=True,labelsize=fontsize_ins,length=3)
-
-# --- Subplot 3 --- # 
-ax = ax_flat[2]
-
-# Plot the zero line 
-ax.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=1)
-
-# Plot the mean autocorrelation at CCE1 for the model and observations
-ax.plot(time_lag_m_pos, autocorr_m_depth_pos[2,:], '-', color='dimgray', linewidth=1.5)
-
-# Plot the analytic autocorrelation for the specified slope and duration
-ax.plot(tau, autocorr_analytic['cce3_m'][0,:], '--', color='k', linewidth=1.5)
-
-# Set axis attributes
-ax.set_xlabel('Time Lag (days)')
-ax.set_xlim(-10,x_max)
-ax.set_ylim(-0.45, 1.1)
-ax.set_xticks(np.arange(0,x_max+dx,dx))
-ax.set_yticks(np.arange(-0.25,1.0+ 0.25, 0.25))
-ax.set_yticklabels([])
-ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(which='both', direction='out', top=False, right=False, left=True, bottom=True, length=5)
-
-# Add inset showing short-lag autocorrelation
-axins = ax.inset_axes([0.35, 0.55, 0.45, 0.42])
-
-# Plot the zero line 
-axins.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=0.75)
-
-# Plot the mean autocorrelation
-axins.plot(time_lag_m_pos, autocorr_m_depth_pos[2,:], '-', color='dimgray', linewidth=1.5)
-
-# Plot the analytic autocorrelation for the specified slope and duration
-axins.plot(tau, autocorr_analytic['cce3_m'][0,:], '--', color='k', linewidth=1.5)
-
-# Set inset axis attributes
-axins.set_xlabel('Time Lag (days)',fontsize=fontsize_ins)
-axins.set_ylabel('Autocorrelation',fontsize=fontsize_ins)
-axins.set_xlim(0, 22)
-axins.set_ylim(-0.1,1.05)
-axins.set_xticks(np.arange(0, 22+2, 2))
-axins.set_yticks(np.arange(0,1+0.25,0.25))
-axins.grid(True, linestyle='--', alpha=0.3)
-axins.tick_params(which='both',direction='out',top=False,right=False,left=True,bottom=True,labelsize=fontsize_ins,length=3)
-
-# --- Subplot 4 --- # 
-ax = ax_flat[3]
 
 # Add tidal and Coriolis frequencies
 ax.axvline(f_K1, color='k', linestyle=':', linewidth=1.0)
@@ -513,8 +391,8 @@ ax.grid(True,linestyle='--',alpha=0.3)
 ax.tick_params(which='both', direction='out', top=False, right=True, left=True, bottom=True, length=5)
 ax.legend(loc='lower left', fontsize=12)
 
-# --- Subplot 5 --- # 
-ax = ax_flat[4]
+# --- Subplot 2 --- # 
+ax = ax_flat[1]
 
 # Add tidal and Coriolis frequencies
 ax.axvline(f_K1, color='k', linestyle=':', linewidth=1.0)
@@ -549,11 +427,11 @@ ax.set_xlim(4*10**(-3), 1.5*10**1)
 ax.set_ylim(6*10**(-10),1*10**1)
 ax.set_yticklabels([])
 ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(which='both', direction='out', top=False, right=False, left=True, bottom=True, length=5)
+ax.tick_params(which='both', direction='out', top=False, right=True, left=True, bottom=True, length=5)
 ax.legend(loc='lower left', fontsize=12)
 
-# --- Subplot 6 --- # 
-ax = ax_flat[5]
+# --- Subplot 3 --- # 
+ax = ax_flat[2]
 
 # Add tidal and Coriolis frequencies
 ax.axvline(f_K1, color='k', linestyle=':', linewidth=1.0)
@@ -587,6 +465,145 @@ ax.set_yticklabels([])
 ax.grid(True,linestyle='--',alpha=0.3)
 ax.tick_params(which='both', direction='out', top=False, right=False, left=True, bottom=True, length=5)
 ax.legend(loc='lower left', fontsize=12)
+
+# --- Subplot 4 --- # 
+ax = ax_flat[3]
+
+# Plot the zero line 
+ax.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=1)
+
+# Plot the mean autocorrelation at CCE1 for the model and observations
+ax.plot(time_lag_m_pos, autocorr_m_depth_pos[0,:], '-', color='dimgray', linewidth=1.5, label='Model: ' + decor_label(Lt_m_depth[0], Lt_stdm_m_depth[0]))
+ax.plot(time_lag_cce1_pos, autocorr_cce1_depth_pos, '-', color='tab:green', linewidth=1.5, label='Obs: ' + decor_label(Lt_cce1_depth, Lt_stdm_cce1_depth))
+
+# Plot the analytic autocorrelation for the specified slope and duration
+ax.plot(tau, autocorr_analytic['cce1_m'][0,:], '--', color='k', linewidth=1.5, label='Analytic: ' + decor_label(Lt_analytic['cce1_m'][0]))
+
+# Set axis attributes
+ax.set_xlabel('Time Lag (days)')
+ax.set_ylabel('Autocorrelation')
+ax.set_xlim(-10,x_max)
+ax.set_ylim(-0.45, 1.1)
+ax.set_xticks(np.arange(0,x_max+dx,dx))
+ax.set_yticks(np.arange(-0.25,1.0+ 0.25, 0.25))
+ax.grid(True,linestyle='--',alpha=0.3)
+ax.tick_params(which='both', direction='out', top=False, right=True, left=True, bottom=True, length=5)
+ax.legend(loc='lower right', fontsize=12)
+
+# Add inset showing short-lag autocorrelation
+axins = ax.inset_axes([0.35, 0.55, 0.45, 0.42])
+
+# Plot the zero line 
+axins.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=0.75)
+
+# Plot the mean autocorrelation
+axins.plot(time_lag_m_pos, autocorr_m_depth_pos[0,:], '-', color='dimgray', linewidth=1.5)
+axins.plot(time_lag_cce1_pos, autocorr_cce1_depth_pos, '-', color='tab:green', linewidth=1.5)
+
+# Plot the analytic autocorrelation for the specified slope and duration
+axins.plot(tau, autocorr_analytic['cce1_m'][0,:], '--', color='k', linewidth=1.5)
+
+# Set inset axis attributes
+axins.set_xlabel('Time Lag (days)',fontsize=fontsize_ins)
+axins.set_ylabel('Autocorrelation',fontsize=fontsize_ins)
+axins.set_xlim(0, 22)
+axins.set_ylim(-0.1,1.05)
+axins.set_xticks(np.arange(0, 22+2, 2))
+axins.set_yticks(np.arange(0,1+0.25,0.25))
+axins.grid(True, linestyle='--', alpha=0.3)
+axins.tick_params(which='both',direction='out',top=False,right=False,left=True,bottom=True,labelsize=fontsize_ins,length=3)
+
+# --- Subplot 5 --- # 
+ax = ax_flat[4]
+
+# Plot the zero line 
+ax.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=1)
+
+# Plot the mean autocorrelation at CCE1 for the model and observations
+ax.plot(time_lag_m_pos, autocorr_m_depth_pos[1,:], '-', color='dimgray', linewidth=1.5, label='Model: ' + decor_label(Lt_m_depth[1], Lt_stdm_m_depth[1]))
+ax.plot(time_lag_cce2_pos, autocorr_cce2_depth_pos, '-', color='tab:red', linewidth=1.5, label='Obs: ' + decor_label(Lt_cce2_depth, Lt_stdm_cce2_depth))
+
+# Plot the analytic autocorrelation for the specified slope and duration
+ax.plot(tau, autocorr_analytic['cce2_m'][0,:], '--', color='k', linewidth=1.5, label='Analytic: ' + decor_label(Lt_analytic['cce2_m'][0]))
+
+# Set axis attributes
+ax.set_xlabel('Time Lag (days)')
+ax.set_xlim(-10,x_max)
+ax.set_ylim(-0.45, 1.1)
+ax.set_xticks(np.arange(0,x_max+dx,dx))
+ax.set_yticks(np.arange(-0.25,1.0+ 0.25, 0.25))
+ax.set_yticklabels([])
+ax.grid(True,linestyle='--',alpha=0.3)
+ax.tick_params(which='both', direction='out', top=False, right=True, left=True, bottom=True, length=5)
+ax.legend(loc='lower right', fontsize=12)
+
+# Add inset showing short-lag autocorrelation
+axins = ax.inset_axes([0.35, 0.55, 0.45, 0.42])
+
+# Plot the zero line 
+axins.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=0.75)
+
+# Plot the mean autocorrelation
+axins.plot(time_lag_m_pos, autocorr_m_depth_pos[1,:], '-', color='dimgray', linewidth=1.5)
+axins.plot(time_lag_cce2_pos, autocorr_cce2_depth_pos, '-', color='tab:red', linewidth=1.5)
+
+# Plot the analytic autocorrelation for the specified slope and duration
+axins.plot(tau, autocorr_analytic['cce2_m'][0,:], '--', color='k', linewidth=1.5)
+
+# Set inset axis attributes
+axins.set_xlabel('Time Lag (days)',fontsize=fontsize_ins)
+axins.set_ylabel('Autocorrelation',fontsize=fontsize_ins)
+axins.set_xlim(0, 22)
+axins.set_ylim(-0.1,1.05)
+axins.set_xticks(np.arange(0, 22+2, 2))
+axins.set_yticks(np.arange(0,1+0.25,0.25))
+axins.grid(True, linestyle='--', alpha=0.3)
+axins.tick_params(which='both',direction='out',top=False,right=False,left=True,bottom=True,labelsize=fontsize_ins,length=3)
+
+# --- Subplot 6 --- # 
+ax = ax_flat[5]
+
+# Plot the zero line 
+ax.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=1)
+
+# Plot the mean autocorrelation at CCE1 for the model and observations
+ax.plot(time_lag_m_pos, autocorr_m_depth_pos[2,:], '-', color='dimgray', linewidth=1.5, label='Model: ' + decor_label(Lt_m_depth[2], Lt_stdm_m_depth[2]))
+
+# Plot the analytic autocorrelation for the specified slope and duration
+ax.plot(tau, autocorr_analytic['cce3_m'][0,:], '--', color='k', linewidth=1.5, label='Analytic: ' + decor_label(Lt_analytic['cce3_m'][0]))
+
+# Set axis attributes
+ax.set_xlabel('Time Lag (days)')
+ax.set_xlim(-10,x_max)
+ax.set_ylim(-0.45, 1.1)
+ax.set_xticks(np.arange(0,x_max+dx,dx))
+ax.set_yticks(np.arange(-0.25,1.0+ 0.25, 0.25))
+ax.set_yticklabels([])
+ax.grid(True,linestyle='--',alpha=0.3)
+ax.tick_params(which='both', direction='out', top=False, right=False, left=True, bottom=True, length=5)
+ax.legend(loc='lower right', fontsize=12)
+
+# Add inset showing short-lag autocorrelation
+axins = ax.inset_axes([0.35, 0.55, 0.45, 0.42])
+
+# Plot the zero line 
+axins.axhline(0, color='k', alpha = 0.8, ls='--', linewidth=0.75)
+
+# Plot the mean autocorrelation
+axins.plot(time_lag_m_pos, autocorr_m_depth_pos[2,:], '-', color='dimgray', linewidth=1.5)
+
+# Plot the analytic autocorrelation for the specified slope and duration
+axins.plot(tau, autocorr_analytic['cce3_m'][0,:], '--', color='k', linewidth=1.5)
+
+# Set inset axis attributes
+axins.set_xlabel('Time Lag (days)',fontsize=fontsize_ins)
+axins.set_ylabel('Autocorrelation',fontsize=fontsize_ins)
+axins.set_xlim(0, 22)
+axins.set_ylim(-0.1,1.05)
+axins.set_xticks(np.arange(0, 22+2, 2))
+axins.set_yticks(np.arange(0,1+0.25,0.25))
+axins.grid(True, linestyle='--', alpha=0.3)
+axins.tick_params(which='both',direction='out',top=False,right=False,left=True,bottom=True,labelsize=fontsize_ins,length=3)
 
 # Label each subplot
 pos = [0.95, 0.91] 

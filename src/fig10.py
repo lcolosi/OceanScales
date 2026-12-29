@@ -6,7 +6,7 @@
 #   Scatter plot of the decorrelation time scale as a function of spectral 
 #   slope for model data in the study domain at 9.66 meters water depth. 
 #   Dots are colored according to bathymetric regions described in table~\ref{t1}: 
-#   deep ocean ($H>2000$ m; green), intermediate depth ($200<H\leq2000$ m; red), 
+#   deep ocean ($H>3000$ m; green), intermediate depth ($200<H\leq3000$ m; red), 
 #   and continental shelf ($H\leq200$ m; blue). Dashed curves show the analytically 
 #   derived solution, calculated using the full integral of the autocorrelation 
 #   (gray) and the maximum of the cumulative integral $\mathcal{I}(\tau)$ (black). 
@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt 
 from netCDF4 import Dataset
+from scipy.ndimage import label as label_components
 
 # Set path to project root directory
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +78,8 @@ segment_months      = 6
 option_depth        = 9 
 option_slope_range  = [182.5, 4.0]
 option_analytic_est = "biased" 
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 
 # Label segment processing 
 seg_proc = "none" if option_detrend_seg is None else option_detrend_seg
@@ -208,6 +211,37 @@ T_months_ac    = T_ac / days_per_month
 T_months_ds    = T_ds / days_per_month
 
 # -----------------------------------------------------------------------------
+# Obtain the largest connected region for the intermediate depth (continental slope) regime 
+# -----------------------------------------------------------------------------
+
+# Convert bathymetry to a positive-down array with NaNs for dry cells
+depth = np.abs(np.squeeze(np.ma.filled(
+    water_depth_m.astype(float), np.nan
+)))
+
+# Identify valid ocean grid cells
+wet_mask = np.isfinite(depth) & (depth > 0)
+
+# Identify connected regions shallower than the continental slope depth
+labels, n_regions = label_components(
+    wet_mask & (depth < cont_slope_depth)
+)
+
+# Count grid cells in each connected region, excluding background cells
+counts = np.bincount(labels.ravel())
+counts[0] = 0
+
+# Retain the largest connected region
+main_mask = labels == np.argmax(counts)
+
+# Define bathymetric region masks
+region_masks = {
+    "Shelf": main_mask & (depth < cont_shelf_depth),
+    "Slope": main_mask & (depth >= cont_shelf_depth),
+    "Deep": wet_mask & ~main_mask,
+}
+
+# -----------------------------------------------------------------------------
 # Preprocess spectral slope and decorrelation scale data
 # -----------------------------------------------------------------------------
 
@@ -236,13 +270,35 @@ valid = (
 
 # Set plotting parameters
 regions = [
-    (water_depth_m > 2000, 'tab:green', 'Deep Ocean'),
-    ((water_depth_m > 200) & (water_depth_m <= 2000), 'tab:red', 'Intermediate Depth'),
-    (water_depth_m <= 200, 'tab:blue', 'Continental Shelf'),
+    (region_masks["Deep"],  'tab:green', 'Deep Ocean'),
+    (region_masks["Slope"], 'tab:red',   'Continental Slope'),
+    (region_masks["Shelf"], 'tab:blue',  'Continental Shelf'),
 ]
 fontsize_ins = 12
 alpha_edges = np.arange(0, 2.15 + 0.05, 0.05)
 Lt_edges    = np.arange(4, 26 + 0.5, 0.5)
+
+# Initialize lists for combining data across bathymetric regions
+x_all, y_all, c_all = [], [], []
+
+# Loop through bathymetric regions
+for mask, color, label in regions:
+
+    # Select valid data points within the current region
+    select = valid & np.ma.filled(mask, False)
+
+    # Append data and marker colors for the region
+    x_all.append(alpha_data[select])
+    y_all.append(Lt_data[select])
+    c_all.append(np.full(np.sum(select), color))
+
+# Combine data from all regions
+x_all = np.concatenate(x_all)
+y_all = np.concatenate(y_all)
+c_all = np.concatenate(c_all)
+
+# Set random plotting order so that no region is systematically plotted on top
+idx_rand = np.random.default_rng(0).permutation(len(x_all))
 
 # Create figure
 fig = plt.figure(figsize=(10, 8))
@@ -279,10 +335,10 @@ for mask, color, label in regions:
     x = alpha_data[select]
     y = Lt_data[select]
 
-    # Plot scatter for the current region
+    # Create legend entry for the current region
     ax.scatter(
-        x,
-        y,
+        [],
+        [],
         s=10,
         color=color,
         alpha=0.225,
@@ -330,6 +386,16 @@ for mask, color, label in regions:
         edgecolor='none',
         linewidth=1.2
     )
+
+# Plot scatter for all regions in random order
+ax.scatter(
+    x_all[idx_rand],
+    y_all[idx_rand],
+    s=10,
+    c=c_all[idx_rand],
+    alpha=0.225,
+    edgecolors='none'
+)
 
 # --- Top marginal PDF --- #
 ax_top.tick_params(
@@ -439,12 +505,12 @@ idx_T_ac = T_months_ac == segment_months
 ax.plot(alpha_values_ac, np.squeeze(T_tilde[idx_T_ac,:]), '--', color='k', linewidth=1.5, label='Analytic')
 
 # Set axis attributes
-ax.set_xlabel(r'Spectral Slope $\alpha$')
-ax.set_ylabel(r'Decorrelation Scale (days)')
-ax.set_xlim(0, 2.15)
-ax.set_ylim(4, 26)
-ax.set_xticks(np.arange(0,2+0.25,0.25))
-ax.set_yticks(np.arange(4,26+2,2))
+ax.set_xlabel('Spectral Slope')
+ax.set_ylabel('Decorrelation Time Scale (days)')
+ax.set_xlim(0.25, 2.15) 
+ax.set_ylim(4, 24) 
+ax.set_xticks(np.arange(0.25,2+0.25,0.25))
+ax.set_yticks(np.arange(4,24+2,2)) 
 ax.grid(True,linestyle='--',alpha=0.3)
 ax.tick_params(which='both', direction='out', top=False, right=False, left=True, bottom=True, length=5)
 ax.legend(loc='lower left', fontsize=12)
@@ -452,22 +518,15 @@ ax.legend(loc='lower left', fontsize=12)
 # Add inset showing short-lag autocorrelation
 axins = ax.inset_axes([0.1, 0.55, 0.4, 0.4])
 
-# Loop through regions
-for mask, color, label in regions:
-
-    # Select valid data points within the current region
-    select = valid & mask
-
-    # Plot scatter for the current region
-    axins.scatter(
-        alpha_data[select],
-        Lt_data[select],
-        s=10,
-        color=color,
-        alpha=0.25,
-        edgecolors='none',
-        label=label
-    )
+# Plot scatter for all regions in random order
+axins.scatter(
+    x_all[idx_rand],
+    y_all[idx_rand],
+    s=10,
+    c=c_all[idx_rand],
+    alpha=0.25,
+    edgecolors='none'
+)
 
 # Plot the theoretical decorrelation scale and spectral slope relationship
 #axins.plot(alpha_values_ds, np.squeeze(T_tilde_upper[idx_T_ds,:]), '--', color='gray', linewidth=1.5)
@@ -527,8 +586,8 @@ axins.errorbar(
 )
 
 # Set inset axis attributes
-axins.set_xlabel(r'Spectral Slope $\alpha$',fontsize=fontsize_ins)
-axins.set_ylabel('Decorrelation Scale (days)',fontsize=fontsize_ins)
+axins.set_xlabel('Spectral Slope',fontsize=fontsize_ins)
+axins.set_ylabel('Decorrelation Time Scale (days)',fontsize=fontsize_ins)
 axins.set_xlim(0, 3)
 axins.set_ylim(0, 35)
 axins.set_xticks(np.arange(0,3+0.5,0.5))

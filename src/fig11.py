@@ -71,6 +71,7 @@ from plotting import add_x_axis_marker, add_corner_label
 #                         decorrelation scale and spectra.
 # - option_depth_range: Specifies the depth range for depth-averaging (in meters).
 # - option_depth: Specifies the single depth (in meters) for extracting the decorrelation scale and spectra.
+# - option_spectrum: Specifices whether to plot the power spectral density ("psd") or the variance-preserving spectrum ("vps")
 # - segment_months : Specifies the window duration. 
 # - sn_threshold : Signal-to-noise ratio threshold for the statistical significance 
 #                  criteria. Represents the number of standard deviation a
@@ -86,10 +87,13 @@ option_detrend_seg   = "detrend"
 option_averaging     = "weighted" 
 option_slope_range   = [182.5, 4.0] 
 option_depth         = 9.6 
+option_spectrum      = "psd"  
 segment_months       = 6
 depth_lim            = -220 
 lat_bnds             = [33.0, 35.0]                                          
 lon_bnds             = [237.0, 240.0]
+cont_shelf_depth     = 200
+cont_slope_depth     = 3000
 
 # Label segment processing method 
 seg_proc = "none" if option_detrend_seg is None else option_detrend_seg
@@ -249,8 +253,8 @@ def find_isobath_distance(distances, bathy, target_depth):
         return distances[np.nanargmin(np.abs(bathy - target_depth))]
 
 # Find the distances corresponding to the 200 m and 2000 m isobaths
-dist_200m  = find_isobath_distance(dist, water_depth, 200.0)
-dist_2000m = find_isobath_distance(dist, water_depth, 2000.0)
+dist_shelf  = find_isobath_distance(dist, water_depth, cont_shelf_depth)
+dist_slope = find_isobath_distance(dist, water_depth, cont_slope_depth)
 
 # -----------------------------------------------------------------------------
 # Extract data from the specified depth 
@@ -291,11 +295,34 @@ svf_stdm_depth_cce2 = svf_stdm_cce2[idx_depth_cce2, :]
 # Plot decorrelation time scale, SVF and frequency spectra   
 # -----------------------------------------------------------------------------
 
+# Extract positive frequencies for logarithmic plotting
+valid_freq = freq > 0
+freq_plot = freq[valid_freq]
+
+# Select spectral representation
+if option_spectrum == "psd":
+
+    # Regular power spectral density
+    spectrum_plot = psd_depth[:, valid_freq]
+
+    vmin, vmax = 7e-7, 1e0
+    label = r'$S(f)$ (kg$^2$/m$^6$/(cycles/day)'
+
+elif option_spectrum == "vps":
+
+    # Variance-preserving spectrum
+    spectrum_plot = np.log(10) * psd_depth[:, valid_freq] * freq_plot[None, :]
+
+    vmin, vmax = 1e-6, 5e-2 #1e-1
+    label = r'$fS(f)$ (kg$^2$/m$^6$)'
+
+else:
+    raise ValueError("option_spectrum must be 'psd' or 'vps'.")
+
 # Set plotting parameters
-levels = np.logspace(np.log10(7e-7), np.log10(1e0), num=45) 
-norm   = mcolors.LogNorm(vmin=7e-7, vmax=1e0)
-label  = r'PSD (kg$^2$/m$^6$/cycles/day)'
-cmap   = cmo.deep_r 
+levels = np.logspace(np.log10(vmin), np.log10(vmax), num=45)
+norm = mcolors.LogNorm(vmin=vmin, vmax=vmax)
+cmap = cmo.deep_r
 period_bounds = [4.0, 30.0, 182.5]
 svf_bands = ['low', 'mid', 'high']
 svf_colors = {
@@ -415,20 +442,20 @@ add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fo
 add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
 add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
 
-# Plot 200 m and 2000 m isobath markers
-ax.axvline(dist_200m,  color='k', linestyle='--',  lw=1.0, alpha=0.7, zorder=1)
-ax.axvline(dist_2000m, color='k', linestyle='--', lw=1.0, alpha=0.7, zorder=1)
+# Plot shelf break and base of continental slope isobath markers
+ax.axvline(dist_shelf,  color='k', linestyle='--',  lw=1.0, alpha=0.7, zorder=1)
+ax.axvline(dist_slope, color='k', linestyle='--', lw=1.0, alpha=0.7, zorder=1)
 
 # Label isobaths near the top of panel A
 ax.text(
-    dist_200m, 0.97, '200 m',
+    dist_shelf, 0.97, '200 m',
     transform=ax.get_xaxis_transform(),
     rotation=90, ha='right', va='top',
     fontsize=11, color='k',
 )
 
 ax.text(
-    dist_2000m, 0.97, '2000 m',
+    dist_slope, 0.97, '3000 m',
     transform=ax.get_xaxis_transform(),
     rotation=90, ha='right', va='top',
     fontsize=11, color='k',
@@ -531,7 +558,7 @@ ax = fig.add_subplot(gs[1])
 ax2 = ax
 
 # Plot the time-mean along-shore velocity 
-cf = ax.contourf(dist, freq, psd_depth.T, levels=levels, cmap=cmap, extend='both', norm=norm)
+cf = ax.contourf(dist, freq_plot, spectrum_plot.T, levels=levels, cmap=cmap, extend='both', norm=norm)
 
 # Plot and label spectral band boundaries
 for period in period_bounds:
@@ -565,7 +592,7 @@ for period in period_bounds:
 ax.set_xlabel('Distance from shore (km)')
 ax.set_ylabel('Frequency (cycles/day)')
 ax.set_xlim(0,dist[-1])
-ax.set_ylim(freq[1],freq[-1])
+ax.set_ylim(freq_plot[0], freq_plot[-1])
 ax.set_yscale('log')
 ax.set_xticks(np.arange(0,250+25,25))
 ax.invert_xaxis()
@@ -617,9 +644,9 @@ add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.015, y_text=1.035,ms=6, fon
 add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.015, y_text=1.035,ms=6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
 add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.015, y_text=1.035,ms=6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
 
-# Plot 200 m and 2000 m isobath markers
-ax.axvline(dist_200m,  color='k', linestyle='--',  lw=1.0, alpha=0.7, zorder=1)
-ax.axvline(dist_2000m, color='k', linestyle='--', lw=1.0, alpha=0.7, zorder=1)
+# Plot shelf break and base of continental slope isobath markers
+ax.axvline(dist_shelf,  color='k', linestyle='--',  lw=1.0, alpha=0.7, zorder=1)
+ax.axvline(dist_slope, color='k', linestyle='--', lw=1.0, alpha=0.7, zorder=1)
 
 # Remove top x-axis ticklabels
 ax_top.set_xticklabels([])

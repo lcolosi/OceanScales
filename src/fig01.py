@@ -103,9 +103,11 @@ xticks = [-123, -122.5, -122, -121.5, -121, -120.5, -120]
 yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
 lon_min, lon_max = -123, -120
 lat_min, lat_max = 33, 35
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 levels    = np.arange(0, 4500+50, 50) 
-levels_is = np.arange(100,300+100,100)
-levels_ms = np.arange(1000,3000+500,500)
+levels_shelf = [100, 300]
+levels_slope = [1500, 2000, 2500]
 fontsize_g = 25
 
 # Create figure
@@ -177,7 +179,7 @@ ct1 = ax.contour(
     lon, 
     lat, 
     -1*(bathy),
-    levels=levels_ms, 
+    levels=levels_slope, 
     colors='black', 
     linewidths=0.5, 
     linestyles='dashed'
@@ -186,7 +188,7 @@ ct2 = ax.contour(
     lon, 
     lat, 
     -1*(bathy),
-    levels=[2000], 
+    levels=[cont_slope_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -195,7 +197,7 @@ ct3 = ax.contour(
     lon, 
     lat, 
     -1*(bathy),
-    levels=levels_is, 
+    levels=levels_shelf, 
     colors='black', 
     linewidths=0.5, 
     linestyles='dashed'
@@ -204,15 +206,15 @@ ct4 = ax.contour(
     lon, 
     lat, 
     -1*(bathy),
-    levels=[200], 
+    levels=[cont_shelf_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
 )
-plt.clabel(ct1, fontsize=fontsize-2)
-plt.clabel(ct2, fontsize=fontsize-2)
-plt.clabel(ct3, fontsize=fontsize-2)
-plt.clabel(ct4, fontsize=fontsize-2)
+plt.clabel(ct1, fontsize=fontsize-4)
+plt.clabel(ct2, fontsize=fontsize-4)
+plt.clabel(ct3, fontsize=fontsize-4)
+plt.clabel(ct4, fontsize=fontsize-4)
 
 # Plot Line 80 CalCOFI transect
 ax.plot(

@@ -217,7 +217,7 @@ ax.grid(linestyle='--',alpha=0.1,color='k')
 # Set colorbar
 cax = fig.add_axes([0.915, 0.125, 0.02, 0.73])
 cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='both')
-cbar.set_label('Decorrelation Scale (days)')
+cbar.set_label('Decorrelation Time Scale (days)')
 cbar.set_ticks(ticks)
 
 # --- Create top axis for longitude --- #

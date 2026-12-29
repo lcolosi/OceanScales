@@ -258,10 +258,12 @@ xticks = [-123, -122.5, -122, -121.5, -121, -120.5, -120]
 yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
 lon_min, lon_max = -123, -120
 lat_min, lat_max = 33, 35
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 levels_t = np.arange(0,100+2.5,2.5)
 levels_r = np.arange(35,90+1,1)
 levels_is = np.arange(100,300+100,100)
-levels_ms = np.arange(1000,3000+500,500)
+levels_ms = np.arange(1500,3000+500,500)
 fontsize_legend = 14
 cmap = cmo.haline
 axes = []
@@ -517,7 +519,7 @@ ct2 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[2000], 
+    levels=[cont_slope_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -535,7 +537,7 @@ ct4 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[200], 
+    levels=[cont_shelf_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'

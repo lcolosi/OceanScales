@@ -93,8 +93,10 @@ xticks = [-123, -122.5, -122, -121.5, -121, -120.5, -120]
 yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
 lon_min, lon_max = -123, -120
 lat_min, lat_max = 33, 35
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 level_is = np.arange(100, 300, 100)
-levels_ms = np.arange(1000, 3000, 500)
+levels_ms = np.arange(1500,3000+500,500)
 fontsize_g = 18
 fontsize_c = 10
 fontsize_l = 18
@@ -313,7 +315,7 @@ for i, depth in enumerate(depths):
         lon_b,
         lat_b,
         -bathy,
-        levels=[2000],
+        levels=[cont_slope_depth],
         colors="black",
         linewidths=0.8,
         linestyles="solid",
@@ -333,7 +335,7 @@ for i, depth in enumerate(depths):
         lon_b,
         lat_b,
         -bathy,
-        levels=[200],
+        levels=[cont_shelf_depth],
         colors="black",
         linewidths=0.8,
         linestyles="solid",

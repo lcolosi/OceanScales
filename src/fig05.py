@@ -214,10 +214,12 @@ xticks = [-123, -122.5, -122, -121.5, -121, -120.5, -120]
 yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
 lon_min, lon_max = -123, -120
 lat_min, lat_max = 33, 35
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 levels = np.arange(6,22+0.25,0.25) 
 ticks  = np.arange(6,22+2,2) 
 levels_is = np.arange(100,300+100,100)
-levels_ms = np.arange(1000,3000+500,500)
+levels_ms = np.arange(1500,3000+500,500)
 fontsize_g = 18
 fontsize_c = 10
 cmap = cmo.amp
@@ -313,7 +315,7 @@ ct2 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[2000], 
+    levels=[cont_slope_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -331,7 +333,7 @@ ct4 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[200], 
+    levels=[cont_shelf_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -364,7 +366,7 @@ plot_transect_distance_axis(
 
 if option_plot_vel: 
     # Plot the MITgcm velocity quiver along the CalCOFI line 80.0
-    ax.quiver(
+    q = ax.quiver(
         lon_vel[::1] % 360,
         lat_vel[::1],
         u_bar_mean[::1],
@@ -402,7 +404,7 @@ set_cbar(
     fig,
     orientation="vertical",
     extend="both",
-    label='Decorrelation Scale (days)',
+    label='Decorrelation Time Scale (days)',
     fontsize=fontsize_g,
     ticks=ticks, 
     invert = False
@@ -420,10 +422,13 @@ ax.legend(
 add_scalebar(
     ax, 
     length_km=20, 
-    location=(0.925, 0.78),
+    location=(0.95, 0.78),
     linewidth=1, 
     text_kwargs=dict(fontsize=14, color='white', weight='bold')
 )
+
+# Set quiver legend
+ax.quiverkey(q, X=0.8675, Y=0.78, U=0.1, label='0.1 m/s', labelpos='N', labelcolor='white', coordinates='axes', fontproperties={'size': 12})
 
 # Save figure in high resolution 
 fig.savefig(

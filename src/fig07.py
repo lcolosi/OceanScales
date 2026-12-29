@@ -288,7 +288,7 @@ ax.plot(
 )
 
 # Set axis attributes
-ax.set_xlabel(r'Decorrelation Scale (days)')
+ax.set_xlabel(r'Decorrelation Time Scale (days)')
 ax.set_xlim(0,x_max)
 ax.set_ylim(depth_lim[0], depth_lim[1])
 ax.set_xticks(np.arange(0,x_max+dx,dx))
@@ -331,7 +331,7 @@ ax.plot(
 
 # Set axis attributes
 ax.set_ylabel('Depth (m)')
-ax.set_xlabel(r'Decorrelation Scale (days)')
+ax.set_xlabel(r'Decorrelation Time Scale (days)')
 ax.set_xlim(0,x_max)
 ax.set_ylim(depth_lim[0], depth_lim[1])
 ax.set_xticks(np.arange(0,x_max+dx,dx))
@@ -371,7 +371,7 @@ ax.plot(
 )
 
 # Set axis attributes
-ax.set_xlabel(r'Decorrelation Scale (days)')
+ax.set_xlabel(r'Decorrelation Time Scale (days)')
 ax.set_xlim(0,x_max)
 ax.set_ylim(depth_lim[0], depth_lim[1])
 ax.set_xticks(np.arange(0,x_max+dx,dx))

@@ -97,8 +97,10 @@ yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
 resolution = "10m"
 lon_min, lon_max = -123, -120
 lat_min, lat_max = 33, 35
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 level_is = np.arange(100, 300, 100)
-levels_ms = np.arange(1000, 3000, 500)
+levels_ms = np.arange(1500,3000+500,500)
 fontsize_g = 12
 fontsize_c = 7
 fontsize_l = 14
@@ -108,7 +110,7 @@ cmap = cmo.amp
 mpl.rcParams["hatch.linewidth"] = 0.2 
 
 if option_var == 'mean': 
-    label = 'Decorrelation Scale (days)'
+    label = 'Decorrelation Time Scale (days)'
 elif option_var == 'std': 
     label = 'Standard deviation (days)'
 
@@ -432,7 +434,7 @@ for i, months in enumerate(segment_months):
         lon_b,
         lat_b,
         -bathy,
-        levels=[2000],
+        levels=[cont_slope_depth],
         colors="black",
         linewidths=0.8,
         linestyles="solid",
@@ -452,7 +454,7 @@ for i, months in enumerate(segment_months):
         lon_b,
         lat_b,
         -bathy,
-        levels=[200],
+        levels=[cont_shelf_depth],
         colors="black",
         linewidths=0.8,
         linestyles="solid",
