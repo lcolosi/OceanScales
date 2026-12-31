@@ -341,6 +341,7 @@ spec_slope      = np.ma.masked_all((nsite,ndepth))
 spec_slope_stdm = np.ma.masked_all((nsite,ndepth))
 moments         = np.ma.masked_all((nsite,ndepth,4))
 var_band        = np.ma.masked_all((nsite,ndepth,3))
+var_stdm        = np.ma.masked_all((nsite,ndepth,3))
 phi_mean        = np.ma.masked_all((nsite,ndepth,3))
 phi_stdm        = np.ma.masked_all((nsite,ndepth,3))
 mean_period     = np.ma.masked_all((nsite,ndepth))
@@ -425,7 +426,7 @@ for isite in tqdm(range(nsite), desc="Computing power spectra", unit="mooring si
         for iband, band_mask in enumerate(band_masks):
 
             # Compute the spectral variance fraction and its uncertainty
-            var_band[isite,idepth,iband], phi_mean[isite,idepth,iband], phi_stdm[isite,idepth,iband], _, _ = compute_spectral_var_frac(psd_mean[isite,idepth,:],
+            var_band[isite,idepth,iband], phi_mean[isite,idepth,iband], phi_stdm[isite,idepth,iband], _, _, var_stdm[isite,idepth,iband] = compute_spectral_var_frac(psd_mean[isite,idepth,:],
                                                                                                                                        psd_seg,
                                                                                                                                        f,
                                                                                                                                        band_mask,
@@ -525,6 +526,16 @@ VAR = xr.DataArray(data=var_band,
                     )
 )
 
+VAR_stdm = xr.DataArray(data=var_stdm,
+                        dims=['site','depth','band_coord'],
+                        coords=dict(site=site,depth=depth,band_coord=band_coord),
+                        attrs=dict(
+                            description=('Standard error of the absolute variance contained in the low, mid, ' 
+                                        'and high frequency bands with overlap correction.'),
+                            units='variance',
+                        ),
+)
+
 SVF = xr.DataArray(data=phi_mean,
                    dims=['site','depth','band_coord'],
                    coords=dict(site=site,depth=depth,band_coord=band_coord),
@@ -557,7 +568,7 @@ MEAN_PERIOD_days = xr.DataArray(data=mean_period_days,
 )
 
 # Create data set from data arrays 
-data = xr.Dataset({'PSD':PSD,'PSD_CI':PSD_CI,'SPEC_slope':SPEC_slope,'SPEC_slope_stdm':SPEC_slope_stdm,'MOMENTS':MOMENTS,'VAR':VAR,'SVF':SVF,'SVF_stdm':SVF_stdm,'MEAN_PERIOD_days':MEAN_PERIOD_days})
+data = xr.Dataset({'PSD':PSD,'PSD_CI':PSD_CI,'SPEC_slope':SPEC_slope,'SPEC_slope_stdm':SPEC_slope_stdm,'MOMENTS':MOMENTS,'VAR':VAR,'VAR_stdm':VAR_stdm,'SVF':SVF,'SVF_stdm':SVF_stdm,'MEAN_PERIOD_days':MEAN_PERIOD_days})
 
 # Set global variables to document the processing parameters used 
 data.attrs.update({

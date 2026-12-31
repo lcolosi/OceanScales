@@ -819,7 +819,7 @@ def compute_spectral_var_frac(
     overlap=0.5,
 ):
     """
-     Compute the frequency-band variance, spectral variance fraction, and
+    Compute the frequency-band variance, spectral variance fraction, and
     its uncertainty from the ensemble-mean frequency spectrum using
     the delta method.
 
@@ -867,6 +867,11 @@ def compute_spectral_var_frac(
 
     phi_stds : float
         Approximate standard error of the standard deviation.
+
+    band_var_stdm : float
+        Standard error of the ensemble-mean frequency-band variance,
+        accounting approximately for dependence between overlapping
+        segments.
     """
 
     # Convert inputs to arrays, preserving masked values as NaNs
@@ -995,7 +1000,10 @@ def compute_spectral_var_frac(
     # Compute standard error of the standard deviation
     phi_stds = phi_std / np.sqrt(2 * (nseg_eff_var - 1))
 
-    return band_var_mean, phi_mean, phi_stdm, phi_std, phi_stds
+    # Compute standard error of the frequency-band variance
+    band_var_stdm = np.std(band_var_seg, ddof=1) / np.sqrt(nseg_eff_mean)
+
+    return band_var_mean, phi_mean, phi_stdm, phi_std, phi_stds, band_var_stdm
 
 
 #--- Generate 1D data from a power law spectrum ---# 

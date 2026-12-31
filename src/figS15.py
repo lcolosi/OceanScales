@@ -19,6 +19,7 @@ import numpy as np
 import matplotlib.pyplot as plt 
 from netCDF4 import Dataset
 import cmocean.cm as cmo
+import matplotlib.ticker as mticker
 import matplotlib.transforms as transforms
 
 # Set path to project root directory
@@ -132,12 +133,16 @@ psd_cce1      = nc_cce1.variables['PSD'][:]
 psd_CI_cce1   = nc_cce1.variables['PSD_CI'][:]
 svf_cce1      = nc_cce1.variables['SVF'][:]
 svf_stdm_cce1 = nc_cce1.variables['SVF_stdm'][:]
+var_cce1      = nc_cce1.variables['VAR'][:]
+var_stdm_cce1 = nc_cce1.variables['VAR_stdm'][:]
 
 freq_cce2     = nc_cce2.variables['freq'][:]
 psd_cce2      = nc_cce2.variables['PSD'][:]
 psd_CI_cce2   = nc_cce2.variables['PSD_CI'][:]
 svf_cce2      = nc_cce2.variables['SVF'][:]
 svf_stdm_cce2 = nc_cce2.variables['SVF_stdm'][:]
+var_cce2      = nc_cce2.variables['VAR'][:]
+var_stdm_cce2 = nc_cce2.variables['VAR_stdm'][:]
 
 # Close the netcdf file
 nc_cce1.close()
@@ -147,7 +152,7 @@ nc_cce2.close()
 cce_lat  = np.array([33.457, 34.3075, 34.44825228022894])  
 
 # -----------------------------------------------------------------------------
-# Plot decorrelation time scale, SVF and frequency spectra   
+# Plot decorrelation time scale, SVF, variance, and frequency spectra   
 # -----------------------------------------------------------------------------
 
 # Set plotting parameters
@@ -167,6 +172,11 @@ svf_labels = {
     'mid': r'$\phi_\mathrm{mid}$',
     'high': r'$\phi_\mathrm{high}$',
 }
+var_labels = {
+    'low': r'$\sigma^2_\mathrm{low}$',
+    'mid': r'$\sigma^2_\mathrm{mid}$',
+    'high': r'$\sigma^2_\mathrm{high}$',
+}
 
 # Set earth's rotation rate (rad/s)
 omega = 7.2921159e-5
@@ -177,7 +187,7 @@ f_M2 = 1.93227
 f_coriolis = 2 * omega * np.sin(np.deg2rad(cce_lat)) / (2 * np.pi) * 86400
 
 # Create figure
-fig, axes = plt.subplots(2,2,figsize=(14,12),gridspec_kw={'width_ratios': [1.5, 1]}) 
+fig, axes = plt.subplots(2,3,figsize=(19,12),gridspec_kw={'width_ratios': [1.5, 0.8, 1]}) 
 
 # --- Subplot 1 --- # 
 ax = axes[0,0]
@@ -231,6 +241,83 @@ ax.legend(loc='center', bbox_to_anchor=(0.89, 0.725), fontsize=10)
 # --- Subplot 2 --- # 
 ax = axes[0,1]
 
+# Loop through spectral bands
+for iband, band in enumerate(svf_bands):
+
+    # Extract variance and its uncertainty for CCE1
+    values = var_cce1[:, iband]
+    errors = var_stdm_cce1[:, iband]
+
+    # Set color
+    color = svf_colors[band]
+
+    # Plot variance as a function of depth
+    line, = ax.plot(
+        values,
+        np.abs(depth_cce1),
+        '.-',
+        color=color,
+        linewidth=1.8,
+        label=var_labels[band],
+        zorder=4,
+    )
+
+    # Plot uncertainty envelope (+/- 1 standard error)
+    ax.fill_betweenx(
+        np.abs(depth_cce1),
+        values - errors,
+        values + errors,
+        color=color,
+        alpha=0.15,
+        linewidth=0,
+        zorder=3,
+    )
+
+# Plot the sensor depths 
+ax.plot(
+    np.full(len(cce1_standard_depth), 1e-4),
+    cce1_standard_depth,
+    marker='d', 
+    linestyle='None',
+    color='k', 
+    markersize=5, 
+    alpha = 1, 
+    clip_on=False,
+)
+
+# Set axis attributes
+ax.set_ylabel('Depth (m)')
+ax.set_xscale('log')
+ax.set_xlim(1e-4,1e-1)
+ax.set_ylim(0, 200)
+ax.set_yticks(np.arange(0,200+25,25))
+ax.set_xticklabels([])
+ax.invert_yaxis()
+ax.xaxis.set_minor_locator(mticker.LogLocator(base=10, subs=np.arange(2, 10)))
+ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+ax.tick_params(axis='x',
+               which='major',
+               top=False, 
+               bottom=True, 
+               direction='out', 
+               length=3.5)
+ax.tick_params(axis='x',
+               which='minor',
+               top=False, 
+               bottom=True,  
+               direction='out', 
+               length=2)
+ax.tick_params(axis='y',
+               which='major',
+               left=True, 
+               right=False, 
+               direction='out', 
+               length=3.5)
+ax.grid(axis='y',linestyle='--',alpha=0.3)
+
+# --- Subplot 3 --- # 
+ax = axes[0,2]
+
 # Plot the depth profile of the decorrelation time scale at CCE1
 ax.plot(Lt_cce1, np.abs(depth_cce1), '.-', color='k', linewidth=1.5, zorder=4)
 
@@ -254,12 +341,12 @@ ax.plot(
 )
 
 # Set axis attributes
-ax.set_ylabel('Depth (m)')
 ax.set_xlim(0,25)
 ax.set_ylim(0, 200)
 ax.set_xticks(np.arange(0,25+5,5))
 ax.set_yticks(np.arange(0,200+25,25))
 ax.set_xticklabels([])
+ax.set_yticklabels([])
 ax.invert_yaxis()
 ax.tick_params(top=False, 
                bottom=True, 
@@ -320,7 +407,7 @@ ax_svf.tick_params(axis='x',
 ax_svf.set_ylim(0, 200)
 ax_svf.invert_yaxis()
 
-# --- Subplot 3 --- # 
+# --- Subplot 4 --- # 
 ax = axes[1,0]
 
 # Add tidal and Coriolis frequencies
@@ -350,7 +437,7 @@ for i, idepth in enumerate(depth_cce2):
     ax.fill_between(freq_cce2[1:], ipsd_CI[1:,0], ipsd_CI[1:,1], color=psd_colors_cce2[i], alpha=0.15, edgecolor='none',linewidth=0)
 
 # Set axis attributes
-ax.set_xlabel('Frequency (cpd)')
+ax.set_xlabel('Frequency (cycles/day)')
 ax.set_ylabel(r'PSD ($\mathrm{kg}^2/\mathrm{m}^6/\mathrm{cycle}/\mathrm{day}$)')
 ax.set_xlim(4*10**(-3), 1.5*10**1)
 ax.set_ylim(1*10**(-6),1*10**1)
@@ -369,8 +456,100 @@ ax.tick_params(axis='x',
                length=2)
 ax.legend(loc='center', bbox_to_anchor=(0.89, 0.77), fontsize=10)
 
-# --- Subplot 4 --- # 
+# --- Subplot 5 --- # 
 ax = axes[1,1]
+
+# Initialize list to hold handles for legend
+var_handles = []
+
+# Loop through spectral bands
+for iband, band in enumerate(svf_bands):
+
+    # Extract variance and its uncertainty for CCE2
+    values = var_cce2[:, iband]
+    errors = var_stdm_cce2[:, iband]
+
+    # Set color
+    color = svf_colors[band]
+
+    # Plot variance as a function of depth
+    line, = ax.plot(
+        values,
+        np.abs(depth_cce2),
+        '.-',
+        color=color,
+        linewidth=1.8,
+        label=var_labels[band],
+        zorder=4,
+    )
+
+    # Plot uncertainty envelope (+/- 1 standard error)
+    ax.fill_betweenx(
+        np.abs(depth_cce2),
+        values - errors,
+        values + errors,
+        color=color,
+        alpha=0.15,
+        linewidth=0,
+        zorder=3,
+    )
+
+    # Append line handle for legend
+    var_handles.append(line)
+
+# Plot the sensor depths 
+ax.plot(
+    np.full(len(cce2_standard_depth), 1e-4),
+    cce2_standard_depth,
+    marker='d', 
+    linestyle='None',
+    color='k', 
+    markersize=5, 
+    alpha = 1, 
+    clip_on=False,
+)
+
+# Set axis attributes
+ax.set_ylabel('Depth (m)')
+ax.set_xlabel(r'$\sigma^2$ (kg$^2$/m$^6$)')
+ax.set_xscale('log')
+ax.set_xlim(1e-4,1e-1)
+ax.set_ylim(0, 200)
+ax.set_yticks(np.arange(0,200+25,25))
+ax.invert_yaxis()
+ax.xaxis.set_minor_locator(mticker.LogLocator(base=10, subs=np.arange(2, 10)))
+ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+ax.tick_params(axis='x',
+               which='major',
+               top=True, 
+               bottom=True, 
+               direction='out', 
+               length=3.5)
+ax.tick_params(axis='x',
+               which='minor',
+               top=True, 
+               bottom=True,  
+               direction='out', 
+               length=2)
+ax.tick_params(axis='y',
+               which='major',
+               left=True, 
+               right=False, 
+               direction='out', 
+               length=3.5)
+ax.grid(axis='y',linestyle='--',alpha=0.3)
+
+# Add a legend
+ax.legend(handles=var_handles,
+          loc='center',
+          bbox_to_anchor=(0.23, 0.17),
+          fontsize=11,
+          frameon=True,
+          framealpha=0.85,
+          title_fontsize=11)
+
+# --- Subplot 6 --- # 
+ax = axes[1,2]
 
 # Plot the depth profile of the decorrelation time scale at CCE1
 lt_line, = ax.plot(Lt_cce2, np.abs(depth_cce2), '.-', color='k', linewidth=1.5, zorder=4, label=r'$\overline{\mathcal{T}}$')
@@ -395,12 +574,12 @@ std_depths, = ax.plot(
 )
 
 # Set axis attributes
-ax.set_ylabel('Depth (m)')
-ax.set_xlabel('Decorrelation Scale (days)')
+ax.set_xlabel('Decorrelation Time Scale (days)')
 ax.set_xlim(0,25)
 ax.set_ylim(0, 200)
 ax.set_xticks(np.arange(0,25+5,5))
 ax.set_yticks(np.arange(0,200+25,25))
+ax.set_yticklabels([])
 ax.invert_yaxis()
 ax.tick_params(top=False, 
                bottom=True, 
@@ -525,14 +704,21 @@ for ax in axes[:, 0]:
     cn += 1
 
 # Label each subplot
-ax1, ax2, ax3, ax4 = axes.flatten() 
+ax1, ax2, ax3, ax4, ax5, ax6 = axes.flatten() 
 add_corner_label(ax1, [0.96,0.945], 'A', fontsize = fontsize)
-add_corner_label(ax2, [0.9425,0.945], 'B', fontsize = fontsize)
-add_corner_label(ax3, [0.96,0.945], 'C', fontsize = fontsize)
-add_corner_label(ax4, [0.9425,0.945], 'D', fontsize = fontsize)
+add_corner_label(ax2, [0.93,0.945], 'B', fontsize = fontsize)
+add_corner_label(ax3, [0.9425,0.945], 'C', fontsize = fontsize)
+add_corner_label(ax4, [0.96,0.945], 'D', fontsize = fontsize)
+add_corner_label(ax5, [0.93,0.945], 'E', fontsize = fontsize)
+add_corner_label(ax6, [0.9425,0.945], 'F', fontsize = fontsize)
 
 # Adjust figure spacing
-plt.subplots_adjust(hspace=0.06, wspace=0.18)
+plt.subplots_adjust(hspace=0.06, wspace=0.21)
+
+# Move the third column closer to the second column
+for ax in axes[:, 2]:
+    pos = ax.get_position()
+    ax.set_position([pos.x0 - 0.028, pos.y0, pos.width, pos.height])
 
 # Save figure in high resolution 
 fig.savefig(

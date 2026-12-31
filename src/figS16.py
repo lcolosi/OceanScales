@@ -1,5 +1,5 @@
 # =============================================================================
-# Figure S16
+# Figure S13
 # =============================================================================
 #
 # Caption: 
@@ -10,7 +10,7 @@
 #   Luke Colosi
 #
 # Created:
-#   2026-10-16
+#   2026-12-31
 # =============================================================================
 
 # Import libraries 
@@ -22,6 +22,7 @@ from netCDF4 import Dataset
 import cartopy.crs as ccrs
 import cmocean.cm as cmo
 import matplotlib as mpl
+from matplotlib.colors import LogNorm
 
 # Set path to project root directory
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,6 +101,8 @@ lon             = nc.variables['lon'][:]
 lat             = nc.variables['lat'][:]
 svf             = nc.variables['SVF'][:]
 svf_stdm        = nc.variables['SVF_stdm'][:]
+var             = nc.variables['VAR'][:]
+var_stdm        = nc.variables['SVF_stdm'][:]
 
 # Obtain the low, mid and high frequency band spectral variance fraction and its uncertainty
 svf_low      = svf[:,:,0]
@@ -109,6 +112,15 @@ svf_high     = svf[:,:,2]
 svf_stdm_low  = svf_stdm[:,:,0]
 svf_stdm_mid  = svf_stdm[:,:,1]
 svf_stdm_high = svf_stdm[:,:,2]
+
+# Obtain the low, mid and high frequency band variance and its uncertainty
+var_low      = var[:,:,0]
+var_mid      = var[:,:,1]
+var_high     = var[:,:,2]
+
+var_stdm_low  = var_stdm[:,:,0]
+var_stdm_mid  = var_stdm[:,:,1]
+var_stdm_high = var_stdm[:,:,2]
 
 # --- Bathymetry --- # 
 
@@ -182,7 +194,41 @@ svf_mid_mask  = np.where(combine_mask_m, 1, np.nan)
 svf_high_mask = np.where(combine_mask_h, 1, np.nan)
 
 # -----------------------------------------------------------------------------
-# Plot regional spectral slope and spectral variance fraction for low frequencies 
+# Compute the relative uncertainty of the band-limited variance
+# -----------------------------------------------------------------------------
+
+# Compute spatial median
+var_reg_median_l = np.ma.median(var_low)
+var_reg_median_m = np.ma.median(var_mid)
+var_reg_median_h = np.ma.median(var_high)
+    
+# Compute the signal-to-noise ratio (with respect to the regional mean)
+var_sn_ratio_l = np.abs(var_low - var_reg_median_l) / var_stdm_low
+var_sn_ratio_m = np.abs(var_mid - var_reg_median_m) / var_stdm_mid
+var_sn_ratio_h = np.abs(var_high - var_reg_median_h) / var_stdm_high
+
+# Mask not statistically significant grid points
+nonsig_mask_l = np.ma.getmask(np.ma.masked_less_equal(var_sn_ratio_l, sn_threshold))
+nonsig_mask_m = np.ma.getmask(np.ma.masked_less_equal(var_sn_ratio_m, sn_threshold))
+nonsig_mask_h = np.ma.getmask(np.ma.masked_less_equal(var_sn_ratio_h, sn_threshold))
+
+# Get land mask from spectral slope
+land_mask_l = np.ma.getmaskarray(var_low)
+land_mask_m = np.ma.getmaskarray(var_mid)
+land_mask_h = np.ma.getmaskarray(var_high)
+
+# Combine statistical significance and land masks
+combine_mask_l = nonsig_mask_l & ~land_mask_l
+combine_mask_m = nonsig_mask_m & ~land_mask_m
+combine_mask_h = nonsig_mask_h & ~land_mask_h
+
+# Create a mask array where non-significant ocean points = 1, others = NaN
+var_low_mask  = np.where(combine_mask_l, 1, np.nan)
+var_mid_mask  = np.where(combine_mask_m, 1, np.nan)
+var_high_mask = np.where(combine_mask_h, 1, np.nan)
+
+# -----------------------------------------------------------------------------
+# Plot regional spectral variance fraction and band-limited variance
 # -----------------------------------------------------------------------------
 
 # Set plotting parameters
@@ -192,18 +238,20 @@ xticks = [-123, -122.5, -122, -121.5, -121, -120.5, -120]
 yticks = [33.25, 33.50, 33.75, 34.00, 34.25, 34.50, 34.75, 35.00]
 lon_min, lon_max = -123, -120
 lat_min, lat_max = 33, 35
+cont_shelf_depth   = 200
+cont_slope_depth   = 3000
 levels_is = np.arange(100,300+100,100)
-levels_ms = np.arange(1000,3000+500,500)
+levels_ms = np.arange(1500,3000+500,500)
 fontsize_g = 15
 fontsize_c = 10
 cmap = cmo.rain
 mpl.rcParams["hatch.linewidth"] = 0.2 
 
 # Create figure
-fig, axes = plt.subplots(3, 1, figsize=(10, 14), subplot_kw={"projection": projection})
+fig, axes = plt.subplots(3, 2, figsize=(16, 14), subplot_kw={"projection": projection})
 
 # --- Subplot 1 --- # 
-ax = axes[0]
+ax = axes[0,0]
 
 # Plot coastlines and land 
 set_coastlines(
@@ -216,7 +264,7 @@ set_coastlines(
     lat_max=lat_max
 ) 
 
-# Plot the spectral slope 
+# Plot the spectral variance fraction 
 ct = ax.contourf(
     lon, 
     lat, 
@@ -292,7 +340,7 @@ ct2 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[2000], 
+    levels=[cont_slope_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -310,7 +358,7 @@ ct4 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[200], 
+    levels=[cont_shelf_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -357,7 +405,7 @@ set_grid_ticks(
 )
 
 # Create colormap
-cax = plt.axes([0.79, 0.6375, 0.02, 0.24])
+cax = plt.axes([0.396, 0.6375, 0.0125, 0.24])
 cbar = set_cbar(
     ct,
     cax,
@@ -380,7 +428,7 @@ ax.legend(
 )
 
 # --- Subplot 2 --- # 
-ax = axes[1]
+ax = axes[0,1]
 
 # Plot coastlines and land 
 set_coastlines(
@@ -393,7 +441,186 @@ set_coastlines(
     lat_max=lat_max
 ) 
 
-# Plot the spectral slope 
+# Plot the band-limited variance  
+ct = ax.contourf(
+    lon, 
+    lat, 
+    var_low, 
+    levels=np.geomspace(3e-3, 1e-1, 43),
+    norm=LogNorm(vmin=3e-3, vmax=1e-1),
+    transform=ccrs.PlateCarree(),
+    cmap=cmap, 
+    extend='both'
+)
+
+# Overlay a contourf with hatching for the non-significant regions
+# ax.contourf(
+#     lon,
+#     lat,
+#     var_low_mask,
+#     levels=[0.5, 1.5],      
+#     hatches=['....'],   
+#     colors='none',          
+#     zorder=10,              
+#     transform=ccrs.PlateCarree()
+# )
+
+# Plot the CCE1 mooring point
+ax.scatter(
+    lon1, 
+    lat1, 
+    color='w',
+    edgecolor='black', 
+    marker='^', 
+    s=40, 
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE1'
+)
+
+# Plot the CCE2 mooring point
+ax.scatter(
+    lon2, 
+    lat2, 
+    color='w',  
+    edgecolor='black', 
+    marker='s', 
+    s=40,  
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE2'
+)
+
+# Plot the CCE3 mooring point
+ax.scatter(
+    lon3, 
+    lat3, 
+    color= 'w',  
+    edgecolor='black', 
+    marker='o', 
+    s=40,  
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE3'
+)
+
+# Plot depth contour lines
+ct1 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=levels_ms, 
+    colors='black', 
+    linewidths=0.5, 
+    linestyles='dashed'
+)
+ct2 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=[cont_slope_depth], 
+    colors='black', 
+    linewidths=1, 
+    linestyles='solid'
+)
+ct3 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=levels_is, 
+    colors='black', 
+    linewidths=0.5, 
+    linestyles='dashed'
+)
+ct4 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=[cont_shelf_depth], 
+    colors='black', 
+    linewidths=1, 
+    linestyles='solid'
+)
+
+# Plot Line 80 CalCOFI transect
+ax.plot(
+    lon_tr,
+    lat_tr,
+    color='k',
+    linestyle= (0, (3, 2)),
+    linewidth=1.5,
+    transform=ccrs.PlateCarree(),
+    zorder=9,
+)
+
+# Plot distance axis along CalCOFI Line 80.0 
+plot_transect_distance_axis(
+    ax,
+    dist_tr,
+    lon_tr,
+    lat_tr,
+    tick_spacing=25,
+    label_spacing=50,
+    tick_length=2.0,
+    linewidth = 1.25,
+    show_labels=False,
+    max_tick_distance=275,
+)
+
+# Set grid ticks 
+set_grid_ticks(
+    ax,
+    xticks=xticks,
+    yticks=yticks,
+    xlabels=False,
+    ylabels=False,
+    grid=True,
+    fontsize=fontsize_g,
+    color='k',
+    lw=1,
+    ls='--',
+    alpha=0.1
+)
+
+# Create colormap
+cax = plt.axes([0.801, 0.6375, 0.0125, 0.24])
+cbar = set_cbar(
+    ct,
+    cax,
+    fig,
+    orientation="vertical",
+    extend="both",
+    label=r'$\sigma^2_\mathrm{low}$ (kg$^2$/m$^6$)',
+    fontsize=fontsize_g,
+    ticks=[1e-2, 1e-1], 
+    invert = False
+)
+
+# Enable minor ticks
+cbar.minorticks_on()
+
+# Customize minor ticks
+cbar.ax.tick_params(
+    which="minor",
+    direction="out",
+    length=2,
+)
+
+# --- Subplot 3 --- # 
+ax = axes[1,0]
+
+# Plot coastlines and land 
+set_coastlines(
+    ax, 
+    projection, 
+    resolution, 
+    lon_min=lon_min, 
+    lon_max=lon_max, 
+    lat_min=lat_min, 
+    lat_max=lat_max
+) 
+
+# Plot the spectral variance fraction 
 ct = ax.contourf(
     lon, 
     lat, 
@@ -469,7 +696,7 @@ ct2 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[2000], 
+    levels=[cont_slope_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -487,7 +714,7 @@ ct4 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[200], 
+    levels=[cont_shelf_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -538,7 +765,7 @@ set_grid_ticks(
 ax.xaxis.set_ticks_position('both')
 
 # Create colormap
-cax = plt.axes([0.79, 0.375, 0.02, 0.24])
+cax = plt.axes([0.396, 0.375, 0.0125, 0.24])
 cbar = set_cbar(
     ct,
     cax,
@@ -560,8 +787,8 @@ add_scalebar(
     text_kwargs=dict(fontsize=10, color='white', weight='bold')
 )
 
-# --- Subplot 3 --- # 
-ax = axes[2]
+# --- Subplot 4 --- # 
+ax = axes[1,1]
 
 # Plot coastlines and land 
 set_coastlines(
@@ -574,7 +801,190 @@ set_coastlines(
     lat_max=lat_max
 ) 
 
-# Plot the spectral slope 
+# Plot the band-limited variance  
+ct = ax.contourf(
+    lon, 
+    lat, 
+    var_mid, 
+    levels=np.geomspace(3e-3, 1e-1, 43),
+    norm=LogNorm(vmin=3e-3, vmax=1e-1),
+    transform=ccrs.PlateCarree(),
+    cmap=cmap, 
+    extend='both'
+)
+
+# Overlay a contourf with hatching for the non-significant regions
+# ax.contourf(
+#     lon,
+#     lat,
+#     var_mid_mask,
+#     levels=[0.5, 1.5],      
+#     hatches=['....'],   
+#     colors='none',          
+#     zorder=10,              
+#     transform=ccrs.PlateCarree()
+# )
+
+# Plot the CCE1 mooring point
+ax.scatter(
+    lon1, 
+    lat1, 
+    color='w',
+    edgecolor='black', 
+    marker='^', 
+    s=40, 
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE1'
+)
+
+# Plot the CCE2 mooring point
+ax.scatter(
+    lon2, 
+    lat2, 
+    color='w',  
+    edgecolor='black', 
+    marker='s', 
+    s=40,  
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE2'
+)
+
+# Plot the CCE3 mooring point
+ax.scatter(
+    lon3, 
+    lat3, 
+    color= 'w',  
+    edgecolor='black', 
+    marker='o', 
+    s=40,  
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE3'
+)
+
+# Plot depth contour lines
+ct1 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=levels_ms, 
+    colors='black', 
+    linewidths=0.5, 
+    linestyles='dashed'
+)
+ct2 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=[cont_slope_depth], 
+    colors='black', 
+    linewidths=1, 
+    linestyles='solid'
+)
+ct3 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=levels_is, 
+    colors='black', 
+    linewidths=0.5, 
+    linestyles='dashed'
+)
+ct4 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=[cont_shelf_depth], 
+    colors='black', 
+    linewidths=1, 
+    linestyles='solid'
+)
+
+# Plot Line 80 CalCOFI transect
+ax.plot(
+    lon_tr,
+    lat_tr,
+    color='k',
+    linestyle= (0, (3, 2)),
+    linewidth=1.5,
+    transform=ccrs.PlateCarree(),
+    zorder=9,
+)
+
+# Plot distance axis along CalCOFI Line 80.0 
+plot_transect_distance_axis(
+    ax,
+    dist_tr,
+    lon_tr,
+    lat_tr,
+    tick_spacing=25,
+    label_spacing=50,
+    tick_length=2.0,
+    linewidth = 1.25,
+    show_labels=False,
+    max_tick_distance=275,
+)
+
+# Set grid ticks 
+set_grid_ticks(
+    ax,
+    xticks=xticks,
+    yticks=yticks,
+    xlabels=False,
+    ylabels=False,
+    grid=True,
+    fontsize=fontsize_g,
+    color='k',
+    lw=1,
+    ls='--',
+    alpha=0.1
+)
+
+# Show x-axis ticks on both the top and bottom axes,
+# but display tick labels only on the bottom axis
+ax.xaxis.set_ticks_position('both')
+
+# Create colormap
+cax = plt.axes([0.801, 0.375, 0.0125, 0.24])
+cbar = set_cbar(
+    ct,
+    cax,
+    fig,
+    orientation="vertical",
+    extend="both",
+    label=r'$\sigma^2_\mathrm{mid}$ (kg$^2$/m$^6$)',
+    fontsize=fontsize_g,
+    ticks=[1e-2, 1e-1], 
+    invert = False
+)
+
+# Enable minor ticks
+cbar.minorticks_on()
+
+# Customize minor ticks
+cbar.ax.tick_params(
+    which="minor",
+    direction="out",
+    length=2,
+)
+
+# --- Subplot 5 --- # 
+ax = axes[2,0]
+
+# Plot coastlines and land 
+set_coastlines(
+    ax, 
+    projection, 
+    resolution, 
+    lon_min=lon_min, 
+    lon_max=lon_max, 
+    lat_min=lat_min, 
+    lat_max=lat_max
+) 
+
+# Plot the spectral variance fraction 
 ct = ax.contourf(
     lon, 
     lat, 
@@ -650,7 +1060,7 @@ ct2 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[2000], 
+    levels=[cont_slope_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -668,7 +1078,7 @@ ct4 = ax.contour(
     lon_b, 
     lat_b, 
     -1*(bathy),
-    levels=[200], 
+    levels=[cont_shelf_depth], 
     colors='black', 
     linewidths=1, 
     linestyles='solid'
@@ -730,7 +1140,7 @@ ax.tick_params(
 )
 
 # Create colormap
-cax = plt.axes([0.79, 0.113, 0.02, 0.24])
+cax = plt.axes([0.396, 0.113, 0.0125, 0.24])
 cbar = set_cbar(
     ct,
     cax,
@@ -743,59 +1153,218 @@ cbar = set_cbar(
     invert = False
 )
 
+# --- Subplot 6 --- # 
+ax = axes[2,1]
+
+# Plot coastlines and land 
+set_coastlines(
+    ax, 
+    projection, 
+    resolution, 
+    lon_min=lon_min, 
+    lon_max=lon_max, 
+    lat_min=lat_min, 
+    lat_max=lat_max
+) 
+
+# Plot the band-limited variance  
+ct = ax.contourf(
+    lon, 
+    lat, 
+    var_high, 
+    levels=np.geomspace(3e-3, 1e-1, 43),
+    norm=LogNorm(vmin=3e-3, vmax=1e-1),
+    transform=ccrs.PlateCarree(),
+    cmap=cmap, 
+    extend='both'
+)
+
+# Overlay a contourf with hatching for the non-significant regions
+# ax.contourf(
+#     lon,
+#     lat,
+#     var_high_mask,
+#     levels=[0.5, 1.5],      
+#     hatches=['....'],   
+#     colors='none',          
+#     zorder=10,              
+#     transform=ccrs.PlateCarree()
+# )
+
+# Plot the CCE1 mooring point
+ax.scatter(
+    lon1, 
+    lat1, 
+    color='w',
+    edgecolor='black', 
+    marker='^', 
+    s=40, 
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE1'
+)
+
+# Plot the CCE2 mooring point
+ax.scatter(
+    lon2, 
+    lat2, 
+    color='w',  
+    edgecolor='black', 
+    marker='s', 
+    s=40,  
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE2'
+)
+
+# Plot the CCE3 mooring point
+ax.scatter(
+    lon3, 
+    lat3, 
+    color= 'w',  
+    edgecolor='black', 
+    marker='o', 
+    s=40,  
+    transform=ccrs.PlateCarree(),
+    zorder=10, 
+    label='CCE3'
+)
+
+# Plot depth contour lines
+ct1 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=levels_ms, 
+    colors='black', 
+    linewidths=0.5, 
+    linestyles='dashed'
+)
+ct2 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=[cont_slope_depth], 
+    colors='black', 
+    linewidths=1, 
+    linestyles='solid'
+)
+ct3 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=levels_is, 
+    colors='black', 
+    linewidths=0.5, 
+    linestyles='dashed'
+)
+ct4 = ax.contour(
+    lon_b, 
+    lat_b, 
+    -1*(bathy),
+    levels=[cont_shelf_depth], 
+    colors='black', 
+    linewidths=1, 
+    linestyles='solid'
+)
+
+# Plot Line 80 CalCOFI transect
+ax.plot(
+    lon_tr,
+    lat_tr,
+    color='k',
+    linestyle= (0, (3, 2)),
+    linewidth=1.5,
+    transform=ccrs.PlateCarree(),
+    zorder=9,
+)
+
+# Plot distance axis along CalCOFI Line 80.0 
+plot_transect_distance_axis(
+    ax,
+    dist_tr,
+    lon_tr,
+    lat_tr,
+    tick_spacing=25,
+    label_spacing=50,
+    tick_length=2.0,
+    linewidth = 1.25,
+    show_labels=False,
+    max_tick_distance=275,
+)
+
+# Set grid ticks 
+set_grid_ticks(
+    ax,
+    xticks=xticks,
+    yticks=yticks,
+    xlabels=False,
+    ylabels=False,
+    grid=True,
+    fontsize=fontsize_g,
+    color='k',
+    lw=1,
+    ls='--',
+    alpha=0.1
+)
+
+# Show x-axis ticks on both the top and bottom axes,
+# but display tick labels only on the bottom axis
+ax.xaxis.set_ticks_position('both')
+
+ax.tick_params(
+    axis='x',
+    which='major',
+    top=True,
+    bottom=True,
+    labeltop=False,
+    labelbottom=True,
+    direction='out',
+    length=5,
+)
+
+# Create colormap
+cax = plt.axes([0.801, 0.113, 0.0125, 0.24])
+cbar = set_cbar(
+    ct,
+    cax,
+    fig,
+    orientation="vertical",
+    extend="both",
+    label=r'$\sigma^2_\mathrm{high}$ (kg$^2$/m$^6$)',
+    fontsize=fontsize_g,
+    ticks=[1e-2, 1e-1], 
+    invert = False
+)
+
+# Enable minor ticks
+cbar.minorticks_on()
+
+# Customize minor ticks
+cbar.ax.tick_params(
+    which="minor",
+    direction="out",
+    length=2,
+)
+
 # Label each subplot
 pos = [0.96, 0.94]
-add_corner_label(axes[0], pos, 'A', fontsize = 12)
-add_corner_label(axes[1], pos, 'B', fontsize = 12)
-add_corner_label(axes[2], pos, 'C', fontsize = 12)
+add_corner_label(axes[0,0], pos, 'A', fontsize = 12)
+add_corner_label(axes[0,1], pos, 'B', fontsize = 12)
+add_corner_label(axes[1,0], pos, 'C', fontsize = 12)
+add_corner_label(axes[1,1], pos, 'D', fontsize = 12)
+add_corner_label(axes[2,0], pos, 'E', fontsize = 12)
+add_corner_label(axes[2,1], pos, 'F', fontsize = 12)
 
 # Adjust spacing 
-plt.subplots_adjust(hspace=0.075, wspace=0.05)
+plt.subplots_adjust(left=0.06, right=0.791, hspace=0.075, wspace=0.242)
 
 # Save figure in high resolution 
 fig.savefig(
-    PATH_figs / "figS16.png",
+    PATH_figs / "figS13.png",
     dpi=300,
     facecolor='white',
     bbox_inches='tight',
     pad_inches=0.1,
     transparent=False
 )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

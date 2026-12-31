@@ -336,6 +336,7 @@ spec_slope      = np.ma.masked_all((nlat,nlon))
 spec_slope_stdm = np.ma.masked_all((nlat,nlon))
 moments         = np.ma.masked_all((nlat,nlon,4))
 var_band        = np.ma.masked_all((nlat,nlon,3))
+var_stdm        = np.ma.masked_all((nlat,nlon,3))
 phi_mean        = np.ma.masked_all((nlat,nlon,3))
 phi_stdm        = np.ma.masked_all((nlat,nlon,3))
 mean_period     = np.ma.masked_all((nlat,nlon))
@@ -420,7 +421,7 @@ for ilon in tqdm(range(nlon), desc="Computing power spectra", unit="lon"):
         for iband, band_mask in enumerate(band_masks):
 
             # Compute the spectral variance fraction and its uncertainty
-            var_band[ilat,ilon,iband], phi_mean[ilat,ilon,iband], phi_stdm[ilat,ilon,iband], _, _ = compute_spectral_var_frac(psd_mean[ilat,ilon,:],
+            var_band[ilat,ilon,iband], phi_mean[ilat,ilon,iband], phi_stdm[ilat,ilon,iband], _, _, var_stdm[ilat,ilon,iband] = compute_spectral_var_frac(psd_mean[ilat,ilon,:],
                                                                                                                               psd_seg,
                                                                                                                               f,
                                                                                                                               band_mask,
@@ -520,6 +521,16 @@ VAR = xr.DataArray(data=var_band,
                     )
 )
 
+VAR_stdm = xr.DataArray(data=var_stdm,
+                        dims=['lat','lon','band_coord'],
+                        coords=dict(lat=lat,lon=lon,band_coord=band_coord),
+                        attrs=dict(
+                            description=('Standard error of the absolute variance contained in the low, mid, ' 
+                                        'and high frequency bands with overlap correction.'),
+                            units='variance',
+                        ),
+)
+
 SVF = xr.DataArray(data=phi_mean,
                    dims=['lat','lon','band_coord'],
                    coords=dict(lat=lat,lon=lon,band_coord=band_coord),
@@ -552,7 +563,7 @@ MEAN_PERIOD_days = xr.DataArray(data=mean_period_days,
 )
 
 # Create data set from data arrays 
-data = xr.Dataset({'PSD':PSD,'PSD_CI':PSD_CI,'SPEC_slope':SPEC_slope,'SPEC_slope_stdm':SPEC_slope_stdm,'MOMENTS':MOMENTS,'VAR':VAR,'SVF':SVF,'SVF_stdm':SVF_stdm,'MEAN_PERIOD_days':MEAN_PERIOD_days})
+data = xr.Dataset({'PSD':PSD,'PSD_CI':PSD_CI,'SPEC_slope':SPEC_slope,'SPEC_slope_stdm':SPEC_slope_stdm,'MOMENTS':MOMENTS,'VAR':VAR,'VAR_stdm':VAR_stdm,'SVF':SVF,'SVF_stdm':SVF_stdm,'MEAN_PERIOD_days':MEAN_PERIOD_days})
 
 # Set global variables to document the processing parameters used 
 data.attrs.update({

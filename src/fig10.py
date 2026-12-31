@@ -1,5 +1,5 @@
 # =============================================================================
-# Figure 11
+# Figure 10
 # =============================================================================
 #
 # Caption:
@@ -9,7 +9,8 @@
 #   bands 2 hours to 4 days (blue), 4 to 30 days (red), and 30 to 182.5 days (green) 
 #   along line 80.0 are also shown. Vertical dashed black lines designate the location 
 #   of the 200 and 2000 meter isobaths. Colored triangles along the top axis denote
-#   the location of CCE1 (green), CCE2 (red), and CCE3 (blue) mooring. (b) Frequency
+#   the location of CCE1 (green), CCE2 (red), and CCE3 (blue) mooring. (b) Variance 
+#   $\sigma^2$ within each frequency band along line 80.0, with colors as in (a). (c) Frequency
 #   spectrogram of model potential density along line 80.0. Vertical dashed lines again 
 #   denote the 200 and 200 meter isobaths. Horizontal lines denote the bounds of the 
 #   frequency bands for the spectral variance fraction estimate.    
@@ -147,6 +148,8 @@ psd      = nc.variables['PSD'][:]
 psd_CI   = nc.variables['PSD_CI'][:]
 svf      = nc.variables['SVF'][:]
 svf_stdm = nc.variables['SVF_stdm'][:]
+var      = nc.variables['VAR'][:]
+var_stdm = nc.variables['VAR_stdm'][:]
 
 # --- Bathymetry --- # 
 
@@ -210,12 +213,16 @@ psd_cce1      = nc_cce1.variables['PSD'][:]
 psd_CI_cce1   = nc_cce1.variables['PSD_CI'][:]
 svf_cce1      = nc_cce1.variables['SVF'][:]
 svf_stdm_cce1 = nc_cce1.variables['SVF_stdm'][:]
+var_cce1      = nc_cce1.variables['VAR'][:]
+var_stdm_cce1 = nc_cce1.variables['VAR_stdm'][:]
 
 freq_cce2     = nc_cce2.variables['freq'][:]
 psd_cce2      = nc_cce2.variables['PSD'][:]
 psd_CI_cce2   = nc_cce2.variables['PSD_CI'][:]
 svf_cce2      = nc_cce2.variables['SVF'][:]
 svf_stdm_cce2 = nc_cce2.variables['SVF_stdm'][:]
+var_cce2      = nc_cce2.variables['VAR'][:]
+var_stdm_cce2 = nc_cce2.variables['VAR_stdm'][:]
 
 # Close the netcdf file
 nc_cce1.close()
@@ -291,8 +298,16 @@ svf_stdm_depth      = svf_stdm[:,idx_depth, :]
 svf_stdm_depth_cce1 = svf_stdm_cce1[idx_depth_cce1, :]
 svf_stdm_depth_cce2 = svf_stdm_cce2[idx_depth_cce2, :]
 
+var_depth      = var[:,idx_depth, :]
+var_depth_cce1 = var_cce1[idx_depth_cce1, :]
+var_depth_cce2 = var_cce2[idx_depth_cce2, :]
+
+var_stdm_depth      = var_stdm[:,idx_depth, :]
+var_stdm_depth_cce1 = var_stdm_cce1[idx_depth_cce1, :]
+var_stdm_depth_cce2 = var_stdm_cce2[idx_depth_cce2, :]
+
 # -----------------------------------------------------------------------------
-# Plot decorrelation time scale, SVF and frequency spectra   
+# Plot decorrelation time scale, SVF, variance, and frequency spectra   
 # -----------------------------------------------------------------------------
 
 # Extract positive frequencies for logarithmic plotting
@@ -335,10 +350,15 @@ svf_labels = {
     'mid': r'$\phi_\mathrm{mid}$',
     'high': r'$\phi_\mathrm{high}$',
 }
+var_labels = {
+    'low': r'$\sigma^2_\mathrm{low}$',
+    'mid': r'$\sigma^2_\mathrm{mid}$',
+    'high': r'$\sigma^2_\mathrm{high}$',
+}
 
 # Create figure
-fig = plt.figure(figsize=(13,10))
-gs = gridspec.GridSpec(2, 1, height_ratios=[1.4, 2]) 
+fig = plt.figure(figsize=(13,14))
+gs = gridspec.GridSpec(3, 1, height_ratios=[1.4, 1.4, 2]) 
 
 #--- Subplot 1 ---# 
 ax = fig.add_subplot(gs[0])
@@ -351,7 +371,7 @@ lt_line, = ax.plot(dist, Lt_depth, color='k', linewidth=2, zorder=3, label=r'$\o
 lt_error = ax.fill_between(dist, Lt_depth - Lt_stdm_depth, Lt_depth + Lt_stdm_depth, color='k', alpha=0.15, linewidth=0, zorder=2, label=r'$\sigma_{\overline{\mathcal{T}}}$')
 
 # Set axis attributes
-ax.set_ylabel('Decorrelation Scale (days)')
+ax.set_ylabel('Decorrelation Time Scale (days)')
 ax.set_xlim(0, dist[-1])
 ax.set_ylim(0,25) 
 ax.set_xticks(np.arange(0,250+25,25))
@@ -475,6 +495,8 @@ moorings = [
         'Lt_err': Lt_stdm_depth_cce1,
         'svf': svf_depth_cce1,
         'svf_err': svf_stdm_depth_cce1,
+        'var': var_depth_cce1,
+        'var_err': var_stdm_depth_cce1,
         'marker': '^',
         'color': 'tab:green',
     },
@@ -485,6 +507,8 @@ moorings = [
         'Lt_err': Lt_stdm_depth_cce2,
         'svf': svf_depth_cce2,
         'svf_err': svf_stdm_depth_cce2,
+        'var': var_depth_cce2,
+        'var_err': var_stdm_depth_cce2,
         'marker': 's',
         'color': 'tab:red',
     },
@@ -557,6 +581,142 @@ ax_svf.legend(
 ax = fig.add_subplot(gs[1])
 ax2 = ax
 
+# Initialize list to hold handles for legend
+var_handles = []
+
+# Loop through spectral bands
+for iband, band in enumerate(svf_bands):
+
+    # Extract variance and its uncertainty
+    values = var_depth[:, iband]
+    errors = var_stdm_depth[:, iband]
+
+    # Set color
+    color = svf_colors[band]
+
+    # Plot the band-limited variance
+    line, = ax.plot(
+        dist,
+        values,
+        color=color,
+        linewidth=1.8,
+        label=var_labels[band],
+        zorder=4,
+    )
+
+    # Plot uncertainty envelope (+/- 1 standard error)
+    ax.fill_between(
+        dist,
+        values - errors,
+        values + errors,
+        color=color,
+        alpha=0.15,
+        linewidth=0,
+        zorder=3,
+    )
+
+    # Append line handle for legend
+    var_handles.append(line)
+
+# Set axis attributes
+ax.set_ylabel(r'$\sigma^2$ (kg$^2$/m$^6$)')
+ax.set_xlim(0, dist[-1])
+ax.set_yscale('log')
+ax.set_ylim(1e-4, 1e-1)
+ax.set_xticks(np.arange(0,250+25,25))
+ax.invert_xaxis()
+ax.tick_params(top=True, bottom=True, left=True, right=False, direction='out', length=3.5)
+ax.grid(axis='x', linestyle='--', alpha=0.1, color='k')
+
+# --- Create top axis for longitude --- #
+ax_top = ax.twiny()
+
+# Make sure limits match
+ax_top.set_xlim(ax.get_xlim())
+
+# Choose where you want longitude ticks (same positions as distance ticks)
+dist_ticks = ax.get_xticks()
+
+# Interpolate longitude at those distance values
+lon_180 = ((lon + 180) % 360) - 180
+lon_ticks = np.interp(dist_ticks, dist, lon_180)
+
+# Create labels but only keep every other one
+labels = [
+    f"{abs(x):.1f}°W" if i % 2 == 0 else ""
+    for i, x in enumerate(lon_ticks)
+]
+
+# Set ticks and labels
+ax_top.set_xticks(dist_ticks)
+ax_top.set_xticklabels(labels) 
+
+sort_idx = np.argsort(lon_180)
+lon_sorted = lon_180[sort_idx]
+dist_sorted = dist[sort_idx]
+
+# Interpolate longtiude onto distance coordinates 
+dist1 = np.interp(lon1, lon_sorted, dist_sorted)
+dist2 = np.interp(lon2, lon_sorted, dist_sorted)
+dist3 = np.interp(lon3, lon_sorted, dist_sorted)
+
+# Add CCE1, CCE2, and CCE3 locations 
+add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fontsize=14,markerfacecolor='tab:green',markeredgecolor='tab:green')
+add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
+add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
+
+# Plot shelf break and base of continental slope isobath markers
+ax.axvline(dist_shelf,  color='k', linestyle='--',  lw=1.0, alpha=0.7, zorder=1)
+ax.axvline(dist_slope, color='k', linestyle='--', lw=1.0, alpha=0.7, zorder=1)
+
+# Remove top and bottom x-axis ticklabels
+ax.set_xticklabels([])
+ax_top.set_xticklabels([])
+
+# --- Plot observational variance --- #
+
+# Loop through moorings
+for mooring in moorings:
+
+    # Loop through spectral bands
+    for iband, band in enumerate(svf_bands):
+
+        # Set spectral band color
+        color = svf_colors[band]
+
+        # Plot observational variance with uncertainty
+        ax.errorbar(
+            mooring['dist'],
+            mooring['var'][iband],
+            yerr=mooring['var_err'][iband],
+            fmt=mooring['marker'],
+            color=color,
+            ecolor=to_rgba(color, alpha=0.7),
+            markersize=7,
+            markeredgecolor='none',
+            capsize=3,
+            elinewidth=1.25,
+            linestyle='none',
+            zorder=10,
+            alpha=0.7,
+        )
+
+# Place legend outside the axes on the right
+ax.legend(
+    handles=var_handles,
+    loc='center left',
+    bbox_to_anchor=(1.075, 0.5),
+    fontsize=11,
+    frameon=True,
+    framealpha=0.85,
+    title_fontsize=11,
+    ncol=1,
+)
+
+#--- Subplot 3 ---# 
+ax = fig.add_subplot(gs[2])
+ax3 = ax
+
 # Plot the time-mean along-shore velocity 
 cf = ax.contourf(dist, freq_plot, spectrum_plot.T, levels=levels, cmap=cmap, extend='both', norm=norm)
 
@@ -599,7 +759,7 @@ ax.invert_xaxis()
 ax.grid(axis='x', linestyle='--',alpha=0.1,color='k')
 
 # Set colorbar
-cax = fig.add_axes([0.91, 0.125, 0.02, 0.4])
+cax = fig.add_axes([0.91, 0.125, 0.02, 0.28])
 cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='both')
 cbar.ax.yaxis.set_major_locator(mticker.LogLocator(base=10))
 cbar.ax.yaxis.set_minor_locator(mticker.LogLocator(base=10, subs=np.arange(2, 10)*0.1))
@@ -653,14 +813,15 @@ ax_top.set_xticklabels([])
 
 # Label each subplot
 add_corner_label(ax1, [0.0225,0.075], 'A', fontsize = fontsize)
-add_corner_label(ax2, [0.0225,0.95], 'B', fontsize = fontsize)
+add_corner_label(ax2, [0.0225,0.925], 'B', fontsize = fontsize)
+add_corner_label(ax3, [0.0225,0.95], 'C', fontsize = fontsize)
 
 # Adjust figure spacing
 plt.subplots_adjust(hspace=0.075, wspace=0.05)
 
 # Save figure in high resolution 
 fig.savefig(
-    PATH_figs / 'fig11.png',
+    PATH_figs / 'fig10.png',
     dpi=300,
     facecolor='white',
     bbox_inches='tight',
