@@ -1,15 +1,15 @@
 # =============================================================================
-# Figure S15
+# Figure S17
 # =============================================================================
 #
 # Caption:
-#    
+#   
 #   
 # Author:
 #   Luke Colosi
 #
 # Created:
-#   2026-10-23
+#   2026-12-31
 # =============================================================================
 
 # Import libraries 
@@ -19,8 +19,8 @@ import numpy as np
 import matplotlib.pyplot as plt 
 from netCDF4 import Dataset
 import cmocean.cm as cmo
-import matplotlib.ticker as mticker
-import matplotlib.transforms as transforms
+import matplotlib as mpl
+from matplotlib.colors import LogNorm
 
 # Set path to project root directory
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +34,7 @@ PATH_tools = ROOT / "tools"
 sys.path.append(str(PATH_tools))
 
 # Import plotting toolbox 
-from plotting import add_corner_label
+from plotting import add_x_axis_marker, add_corner_label
 
 # -----------------------------------------------------------------------------
 # Set processing and plotting parameters
@@ -45,7 +45,7 @@ from plotting import add_corner_label
 # ------------#
 #
 # - option_data: Data variable to analyze.
-#                Options: "temp", "sal", "density", "uvel", or "vvel".
+#                Options: "temp", "sal", "density", "u_along", or "v_cross".
 # - option_interannual: Specifies the model of the interannual variability. 
 #                       Options include: 'linear' or 'gaussian'
 # - option_detrend_seg: Specifies whether each segment is detrended or not. 
@@ -54,28 +54,29 @@ from plotting import add_corner_label
 #                     ensemble-average of the autocorrelation.
 #                      Options: "weighted" for variance-weighted average.
 #                               "unweighted" for unweighted average.
-# - option_plot: Specifies the whether the variance density is expressed as per unit
-#                frequency or per unit logarithmic frequency.
-#                Options: "log" for variance density per unit logarithmic frequency.
-#                         "linear" for variance density per unit frequency.
 # - segment_months : Specifies the window duration. 
-# - option_depth: Specifies the water depth which the data is extracted from 
-#                 at each mooring.
+# - sn_threshold : Signal-to-noise ratio threshold for the statistical significance 
+#                  criteria. Represents the number of standard deviation a
+#                  decorrelation scale estimate is away from the regional spatial
+#                  median.
 #
 # ------------#
 
 # Set processing parameters
 option_data        = 'density'    
-option_interannual = 'gaussian' 
+option_interannual = 'linear' 
 option_detrend_seg = "detrend"
-option_averaging   = "weighted"
-option_plot        = "linear"
+option_averaging   = "weighted" 
+option_slope_range = [182.5, 4.0] 
 segment_months     = 6
-option_depth       = 10 
-option_slope_range = [182.5, 4.0]  
+lat_bnds           = [33.0, 35.0]                                          
+lon_bnds           = [237.0, 240.0]
 
-# Label segment processing 
+# Label segment processing method 
 seg_proc = "none" if option_detrend_seg is None else option_detrend_seg
+
+# Set uncertainty estimate parameters
+sn_threshold = 1
 
 # Set font and fontsize using LaTeX 
 fontsize=16
@@ -87,642 +88,870 @@ plt.rcParams.update({
 })
 
 # -----------------------------------------------------------------------------
-# Load CCE autocorrelation and spectral data
+# Load MITgcm spectral, velocity, mixed layer, and bathymetry data
 # -----------------------------------------------------------------------------
 
-# --- CCE Autocorrelation Data --- # 
+# --- Spectral data --- # 
 
 # Set path to processed regional MITgcm data
-PATH_processed_cce1 = PATH_data / "cce" / "cce1" / "processed"
-PATH_processed_cce2 = PATH_data / "cce" / "cce2" / "processed"
+PATH_processed = PATH_data / "mitgcm" / "transect" / "processed"
 
-# Obtain filename paths
-filename_cce1 = PATH_processed_cce1 / f"cce1_decor_scale_{option_data}_hrly_mooring_{option_interannual}_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
-filename_cce2 = PATH_processed_cce2 / f"cce2_decor_scale_{option_data}_hrly_mooring_{option_interannual}_{option_averaging}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+# Obtain filename path
+filename_mitgcm = PATH_processed / f"mitgcm_spectra_{option_data}_hrly_trans_{option_interannual}_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
 
 # Generate the nc data structure
-nc_cce1 = Dataset(filename_cce1, 'r')
-nc_cce2 = Dataset(filename_cce2, 'r')
+nc = Dataset(filename_mitgcm, 'r')
 
 # Extract data variables
-depth_cce1    = nc_cce1.variables['depth'][:]
-Lt_cce1       = nc_cce1.variables['decor_scale'][:]
-Lt_stdm_cce1  = nc_cce1.variables['decor_scale_stdm'][:]
+dist     = nc.variables['dist'][:]
+depth    = nc.variables['depth'][:]
+svf      = nc.variables['SVF'][:]
+svf_stdm = nc.variables['SVF_stdm'][:]
+var      = nc.variables['VAR'][:]
+var_stdm = nc.variables['VAR_stdm'][:]
 
-depth_cce2    = nc_cce2.variables['depth'][:]
-Lt_cce2       = nc_cce2.variables['decor_scale'][:]
-Lt_stdm_cce2  = nc_cce2.variables['decor_scale_stdm'][:]
+# Obtain the low, mid and high frequency band spectral variance fraction and its uncertainty
+svf_low      = svf[:,:,0]
+svf_mid      = svf[:,:,1]
+svf_high     = svf[:,:,2]
 
-# Close the netcdf file
-nc_cce1.close()
-nc_cce2.close()
+svf_stdm_low  = svf_stdm[:,:,0]
+svf_stdm_mid  = svf_stdm[:,:,1]
+svf_stdm_high = svf_stdm[:,:,2]
 
-# --- CCE Spectral Data --- # 
+# Obtain the low, mid and high frequency band variance and its uncertainty
+var_low      = var[:,:,0]
+var_mid      = var[:,:,1]
+var_high     = var[:,:,2]
 
-# Obtain filename paths
-filename_cce1 = PATH_processed_cce1 / f"cce1_spectra_{option_data}_hrly_mooring_{option_interannual}_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
-filename_cce2 = PATH_processed_cce2 / f"cce2_spectra_{option_data}_hrly_mooring_{option_interannual}_slope_{option_slope_range[0]}_{option_slope_range[1]}_{seg_proc}_seg_duration_{segment_months}mo.nc"
+var_stdm_low  = var_stdm[:,:,0]
+var_stdm_mid  = var_stdm[:,:,1]
+var_stdm_high = var_stdm[:,:,2]
+
+# --- Mixed Layer Depth --- # 
+
+# Obtain filename path
+filename_mld = PATH_processed / f"mitgcm_proc_density_hrly_trans.nc"
 
 # Generate the nc data structure
-nc_cce1 = Dataset(filename_cce1, 'r')
-nc_cce2 = Dataset(filename_cce2, 'r')
+nc = Dataset(filename_mld, 'r')
 
 # Extract data variables
-freq_cce1     = nc_cce1.variables['freq'][:]
-psd_cce1      = nc_cce1.variables['PSD'][:]
-psd_CI_cce1   = nc_cce1.variables['PSD_CI'][:]
-svf_cce1      = nc_cce1.variables['SVF'][:]
-svf_stdm_cce1 = nc_cce1.variables['SVF_stdm'][:]
-var_cce1      = nc_cce1.variables['VAR'][:]
-var_stdm_cce1 = nc_cce1.variables['VAR_stdm'][:]
+mld = nc.variables['MLD'][:]
 
-freq_cce2     = nc_cce2.variables['freq'][:]
-psd_cce2      = nc_cce2.variables['PSD'][:]
-psd_CI_cce2   = nc_cce2.variables['PSD_CI'][:]
-svf_cce2      = nc_cce2.variables['SVF'][:]
-svf_stdm_cce2 = nc_cce2.variables['SVF_stdm'][:]
-var_cce2      = nc_cce2.variables['VAR'][:]
-var_stdm_cce2 = nc_cce2.variables['VAR_stdm'][:]
+# --- Velocity --- # 
 
-# Close the netcdf file
-nc_cce1.close()
-nc_cce2.close()
+# Obtain filename path
+filename_mitgcm = PATH_processed / "mitgcm_proc_vel_hrly_trans.nc"
 
-# --- CCE Mooring latitudes --- #
-cce_lat  = np.array([33.457, 34.3075, 34.44825228022894])  
+# Generate the nc data structure
+nc = Dataset(filename_mitgcm, 'r')
+
+# Extract data variables
+dist_vel   = nc.variables['dist'][:]
+depth_vel  = nc.variables['depth'][:]
+lon_vel    = nc.variables['LON'][:]
+lat_vel    = nc.variables['LAT'][:]
+
+u_along_trans_bar = nc.variables['u_along_bar'][:]
+v_cross_trans_bar = nc.variables['v_cross_bar'][:]
+
+# --- Bathymetry --- # 
+
+# Obtain filename path
+filename_bathy = PATH_data / "mitgcm" / "transect" / "DEPTH_CCS_trans.nc"
+
+# Generate the nc data structure
+nc_bathy = Dataset(filename_bathy, 'r')
+
+# Extract data variables
+dist_wd     = nc.variables['dist'][:]
+water_depth = nc_bathy.variables['water_depth'][:]
+
+# Set the depth at the coast to zero 
+water_depth[0] = 0
+
+# --- CCE Mooring Locations --- # 
+lat1, lat2, lat3  = 33.457, 34.3075, 34.44825228022894           
+lon1, lon2, lon3  = -122.52233, -120.8042, -120.53825701527784 
 
 # -----------------------------------------------------------------------------
-# Plot decorrelation time scale, SVF, variance, and frequency spectra   
+# Compute the time mean and standard deviation mixed layer depth 
+# -----------------------------------------------------------------------------
+
+mld_mean = np.ma.mean(mld,axis=1)
+mld_std = np.ma.std(mld,axis=1,ddof=1)
+
+# -----------------------------------------------------------------------------
+# Change the velocity naming convention from transect relative to shore relative
+# -----------------------------------------------------------------------------
+
+# ------------ #
+# --- Note --- #
+# ------------ #
+#
+# Original directional convention is relative to the transect line: 
+# 
+# Along-transect (cross-shelf direction)
+# - Positive: onshore
+# - Negative: offshore
+#
+# Cross-transect (along-shelf direction)
+# - Positive: upcoast
+# - Negative: downcoast
+#
+# The transect coordinates are ordered offshore -> onshore.
+#
+# ------------ #
+
+# Along-shore velocity: positive upcoast
+u_along_bar = v_cross_trans_bar 
+
+# Cross-shore velocity: positive onshore
+v_cross_bar = u_along_trans_bar 
+
+# -----------------------------------------------------------------------------
+# Extract velocity variables from the study domain and upper ocean
+# -----------------------------------------------------------------------------
+
+# Select transect locations within the study region
+dist_mask = (
+    (lat_vel >= lat_bnds[0])
+    & (lat_vel <= lat_bnds[1])
+    & (lon_vel >= lon_bnds[0])
+    & (lon_vel <= lon_bnds[1])
+)
+idx_dist = np.where(dist_mask)[0]
+
+# Extract velocity data within the specified region
+lon         = lon_vel[idx_dist]
+lat         = lat_vel[idx_dist]
+u_along_bar = u_along_bar[idx_dist, :]
+v_cross_bar = v_cross_bar[idx_dist, :]
+
+# -----------------------------------------------------------------------------
+# Compute the time-mean velocity fields
+# -----------------------------------------------------------------------------
+
+u_along_bar_mean = np.mean(u_along_bar, axis=1) 
+v_cross_bar_mean = np.mean(v_cross_bar, axis=1) 
+
+# -----------------------------------------------------------------------------
+# Obtain the CU-CC boundary location 
+# -----------------------------------------------------------------------------
+
+# Convert masked array to NumPy array
+u = np.ma.filled(u_along_bar_mean, np.nan)
+
+# Identify valid points
+valid = np.isfinite(u) & np.isfinite(dist)
+
+# Find indices where alongshore velocity changes sign
+idx_cross = np.where(
+    valid[:-1] & valid[1:] & (u[:-1] * u[1:] < 0)
+)[0]
+
+# Define list to store the distances of zero-crossings
+dist_cross = []
+
+# Loop through indices of zero-crossings
+for i in idx_cross:
+
+    # Obtain the distances and velocities at the zero-crossing points
+    d0, d1 = dist[i], dist[i+1]
+    u0, u1 = u[i], u[i+1]
+
+    # Linearly Interpolate to find the distance where the alongshore velocity is zero
+    d_cross = d0 - u0 * (d1 - d0) / (u1 - u0)
+    dist_cross.append(d_cross)
+
+# Include any points where velocity is exactly zero
+idx_zero = np.where(valid & (u == 0))[0]
+dist_cross.extend(dist[idx_zero])
+
+# -----------------------------------------------------------------------------
+# Compute the relative uncertainty of the spectral variance fraction
+# -----------------------------------------------------------------------------
+
+# Compute spatial median
+svf_reg_median_l = np.ma.median(svf_low)
+svf_reg_median_m = np.ma.median(svf_mid)
+svf_reg_median_h = np.ma.median(svf_high)
+    
+# Compute the signal-to-noise ratio (with respect to the regional mean)
+svf_sn_ratio_l = np.abs(svf_low - svf_reg_median_l) / svf_stdm_low
+svf_sn_ratio_m = np.abs(svf_mid - svf_reg_median_m) / svf_stdm_mid
+svf_sn_ratio_h = np.abs(svf_high - svf_reg_median_h) / svf_stdm_high
+
+# Mask not statistically significant grid points
+nonsig_mask_l = np.ma.getmask(np.ma.masked_less_equal(svf_sn_ratio_l, sn_threshold))
+nonsig_mask_m = np.ma.getmask(np.ma.masked_less_equal(svf_sn_ratio_m, sn_threshold))
+nonsig_mask_h = np.ma.getmask(np.ma.masked_less_equal(svf_sn_ratio_h, sn_threshold))
+
+# Get land mask from spectral slope
+land_mask_l = np.ma.getmaskarray(svf_low)
+land_mask_m = np.ma.getmaskarray(svf_mid)
+land_mask_h = np.ma.getmaskarray(svf_high)
+
+# Combine statistical significance and land masks
+combine_mask_l = nonsig_mask_l & ~land_mask_l
+combine_mask_m = nonsig_mask_m & ~land_mask_m
+combine_mask_h = nonsig_mask_h & ~land_mask_h
+
+# Create a mask array where non-significant ocean points = 1, others = NaN
+svf_low_mask  = np.where(combine_mask_l, 1, np.nan)
+svf_mid_mask  = np.where(combine_mask_m, 1, np.nan)
+svf_high_mask = np.where(combine_mask_h, 1, np.nan)
+
+# -----------------------------------------------------------------------------
+# Compute the relative uncertainty of the band-limited variance
+# -----------------------------------------------------------------------------
+
+# Compute spatial median
+var_reg_median_l = np.ma.median(var_low)
+var_reg_median_m = np.ma.median(var_mid)
+var_reg_median_h = np.ma.median(var_high)
+    
+# Compute the signal-to-noise ratio (with respect to the regional mean)
+var_sn_ratio_l = np.abs(var_low - var_reg_median_l) / var_stdm_low
+var_sn_ratio_m = np.abs(var_mid - var_reg_median_m) / var_stdm_mid
+var_sn_ratio_h = np.abs(var_high - var_reg_median_h) / var_stdm_high
+
+# Mask not statistically significant grid points
+nonsig_mask_l = np.ma.getmask(np.ma.masked_less_equal(var_sn_ratio_l, sn_threshold))
+nonsig_mask_m = np.ma.getmask(np.ma.masked_less_equal(var_sn_ratio_m, sn_threshold))
+nonsig_mask_h = np.ma.getmask(np.ma.masked_less_equal(var_sn_ratio_h, sn_threshold))
+
+# Get land mask from spectral slope
+land_mask_l = np.ma.getmaskarray(var_low)
+land_mask_m = np.ma.getmaskarray(var_mid)
+land_mask_h = np.ma.getmaskarray(var_high)
+
+# Combine statistical significance and land masks
+combine_mask_l = nonsig_mask_l & ~land_mask_l
+combine_mask_m = nonsig_mask_m & ~land_mask_m
+combine_mask_h = nonsig_mask_h & ~land_mask_h
+
+# Create a mask array where non-significant ocean points = 1, others = NaN
+var_low_mask  = np.where(combine_mask_l, 1, np.nan)
+var_mid_mask  = np.where(combine_mask_m, 1, np.nan)
+var_high_mask = np.where(combine_mask_h, 1, np.nan)
+
+# -----------------------------------------------------------------------------
+# Plot spectral variance fraction and band-limited variance
 # -----------------------------------------------------------------------------
 
 # Set plotting parameters
-cce1_standard_depth = np.array([10, 20, 30, 40, 60, 75, 150])
-cce2_standard_depth = np.array([7, 15, 25, 45, 75])
-psd_colors_cce1     = np.flipud(cmo.haline(np.linspace(0, 1, 7)))
-psd_colors_cce2     = np.flipud(cmo.haline(np.linspace(0, 1, 5)))
-period_bounds       = [4.0, 30.0, 182.5]
-svf_bands = ['low', 'mid', 'high']
-svf_colors = {
-    'low': 'tab:green',
-    'mid': 'tab:red',
-    'high': 'tab:blue',
-}
-svf_labels = {
-    'low': r'$\phi_\mathrm{low}$',
-    'mid': r'$\phi_\mathrm{mid}$',
-    'high': r'$\phi_\mathrm{high}$',
-}
-var_labels = {
-    'low': r'$\sigma^2_\mathrm{low}$',
-    'mid': r'$\sigma^2_\mathrm{mid}$',
-    'high': r'$\sigma^2_\mathrm{high}$',
-}
-
-# Set earth's rotation rate (rad/s)
-omega = 7.2921159e-5
-
-# Set the tidal and Coriolis frequencies in cpd
-f_K1 = 1.00274
-f_M2 = 1.93227
-f_coriolis = 2 * omega * np.sin(np.deg2rad(cce_lat)) / (2 * np.pi) * 86400
+cmap_svf   = cmo.rain
+cmap_var   = cmo.rain
+mpl.rcParams["hatch.linewidth"] = 0.2 
 
 # Create figure
-fig, axes = plt.subplots(2,3,figsize=(19,12),gridspec_kw={'width_ratios': [1.5, 0.8, 1]}) 
+fig, axes = plt.subplots(3, 2, figsize=(18, 14))
 
 # --- Subplot 1 --- # 
 ax = axes[0,0]
 
-# Add tidal and Coriolis frequencies
-ax.axvline(f_K1, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_M2, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_coriolis[0], color='k', linestyle='--', linewidth=1.0)
+# Plot the spectral variance fraction 
+cf = ax.contourf(dist,abs(depth),svf_low.T, levels=np.arange(40, 85+0.5, 0.5), cmap=cmap_svf, extend='both')
 
-# Add frequency labels
-ax.annotate(r'$\mathrm{K}_1$', xy=(f_K1, ax.get_ylim()[1]), xytext=(-8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
+# Overlay a contourf with hatching for the non-significant regions
+ax.contourf(
+    dist,
+    abs(depth),
+    svf_low_mask.T,
+    levels=[0.5, 1.5],      
+    hatches=['....'],       
+    colors='none',          
+    zorder=10,              
+)
 
-ax.annotate(r'$f$', xy=(f_coriolis[0], ax.get_ylim()[1]), xytext=(5, 43), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
+# Plot the seasonal mean mixed layer depth
+ax.plot(dist_wd, mld_mean, '--', color='k', linewidth=1.2, label=r"$\overline{z}_{mld}$")
+ax.fill_between(dist_wd, mld_mean - mld_std, mld_mean + mld_std, color='k', alpha=0.1, label=r"$\sigma_{z_{mld}}$")
 
-ax.annotate(r'$\mathrm{M}_2$', xy=(f_M2, ax.get_ylim()[1]), xytext=(8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
+# Plot the ocean bottom depth 
+ax.fill_between(dist_wd, abs(water_depth), abs(depth[-1]), color='0.4') 
 
-# Loop through depths 
-for i, idepth in enumerate(depth_cce1):
+# Loop through zero-crossings
+for d_cross in dist_cross[:1]:
 
-    # Obtain the frequency spectrum and its confidence interval at the ith depth 
-    ipsd    = psd_cce1[i,:]
-    ipsd_CI = psd_CI_cce1[i,:,:]
-
-    # Plot the frequency spectra at each depth
-    ax.loglog(freq_cce1[1:], ipsd[1:], '-', lw = 1, color=psd_colors_cce1[i], label=rf'z = {np.abs(idepth):.0f} m')
-    ax.fill_between(freq_cce1[1:], ipsd_CI[1:,0], ipsd_CI[1:,1], color=psd_colors_cce1[i], alpha=0.15, edgecolor='none',linewidth=0)
+    # Plot the zero-crossing points of the alongshore velocity
+    ax.axvline(d_cross, ls='--', color='k', alpha=0.7, lw=1.5)
 
 # Set axis attributes
-ax.set_ylabel(r'PSD ($\mathrm{kg}^2/\mathrm{m}^6/\mathrm{cycle}/\mathrm{day}$)')
-ax.set_xlim(4*10**(-3), 1.5*10**1)
-ax.set_ylim(1*10**(-6),1*10**1)
+ax.set_ylabel('Depth (m)')
+ax.set_xlim(0,dist[-1])
+ax.set_ylim(0,200)
+ax.set_xticks(np.arange(0,250+25,25))
+ax.set_yticks(np.arange(0,200+25,25))
+ax.invert_xaxis()
+ax.invert_yaxis()
+ax.grid(linestyle='--',alpha=0.1,color='k')
+
+# Set colorbar
+cax = fig.add_axes([0.415, 0.645, 0.0133, 0.23])
+cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='both')
+cbar.set_label(r'$\phi_\mathrm{low}$ ($\%$)')
+cbar.set_ticks( np.arange(40, 80+10, 10))
+
+# --- Create top axis for longitude --- #
+ax_top = ax.twiny()
+
+# Make sure limits match
+ax_top.set_xlim(ax.get_xlim())
+
+# Choose where you want longitude ticks (same positions as distance ticks)
+dist_ticks = ax.get_xticks()
+
+# Interpolate longitude at those distance values
+lon_180 = ((lon + 180) % 360) - 180
+lon_ticks = np.interp(dist_ticks, dist, lon_180)
+
+# Create labels but only keep every other one
+labels = [
+    f"{abs(x):.1f}°W" if i % 2 == 0 else ""
+    for i, x in enumerate(lon_ticks)
+]
+
+# Set ticks and labels
+ax_top.set_xticks(dist_ticks)
+ax_top.set_xticklabels(labels) 
+
+sort_idx = np.argsort(lon_180)
+lon_sorted = lon_180[sort_idx]
+dist_sorted = dist[sort_idx]
+
+# Interpolate longtiude onto distance coordinates 
+dist1 = np.interp(lon1, lon_sorted, dist_sorted)
+dist2 = np.interp(lon2, lon_sorted, dist_sorted)
+dist3 = np.interp(lon3, lon_sorted, dist_sorted)
+
+# Add CCE1, CCE2, and CCE3 locations 
+add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fontsize=14,markerfacecolor='tab:green',markeredgecolor='tab:green')
+add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
+add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
+
+# Remove bottom x-axis ticklabels
 ax.set_xticklabels([])
-ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(axis='x',
-               which='major',
-               top=True, 
-               bottom=True, 
-               direction='out', 
-               length=3.5)
-ax.tick_params(axis='x',
-               which='minor',
-               top=True, 
-               bottom=True,  
-               direction='out', 
-               length=2)
-ax.legend(loc='center', bbox_to_anchor=(0.89, 0.725), fontsize=10)
 
 # --- Subplot 2 --- # 
 ax = axes[0,1]
 
-# Loop through spectral bands
-for iband, band in enumerate(svf_bands):
-
-    # Extract variance and its uncertainty for CCE1
-    values = var_cce1[:, iband]
-    errors = var_stdm_cce1[:, iband]
-
-    # Set color
-    color = svf_colors[band]
-
-    # Plot variance as a function of depth
-    line, = ax.plot(
-        values,
-        np.abs(depth_cce1),
-        '.-',
-        color=color,
-        linewidth=1.8,
-        label=var_labels[band],
-        zorder=4,
-    )
-
-    # Plot uncertainty envelope (+/- 1 standard error)
-    ax.fill_betweenx(
-        np.abs(depth_cce1),
-        values - errors,
-        values + errors,
-        color=color,
-        alpha=0.15,
-        linewidth=0,
-        zorder=3,
-    )
-
-# Plot the sensor depths 
-ax.plot(
-    np.full(len(cce1_standard_depth), 1e-4),
-    cce1_standard_depth,
-    marker='d', 
-    linestyle='None',
-    color='k', 
-    markersize=5, 
-    alpha = 1, 
-    clip_on=False,
+# Plot the band-limited variance 
+cf = ax.contourf(
+    dist,
+    abs(depth),
+    var_low.T, 
+    levels=np.geomspace(1e-3, 1e-1, 43),
+    norm=LogNorm(vmin=1e-3, vmax=1e-1),
+    cmap=cmap_var, 
+    extend='both'
 )
 
+# Overlay a contourf with hatching for the non-significant regions
+# ax.contourf(
+#     dist,
+#     abs(depth),
+#     var_low_mask.T,
+#     levels=[0.5, 1.5],      
+#     hatches=['....'],       
+#     colors='none',          
+#     zorder=10,              
+# )
+
+# Plot the seasonal mean mixed layer depth
+ax.plot(dist_wd, mld_mean, '--', color='k', linewidth=1.2, label=r"$\overline{z}_{mld}$")
+ax.fill_between(dist_wd, mld_mean - mld_std, mld_mean + mld_std, color='k', alpha=0.1, label=r"$\sigma_{z_{mld}}$")
+
+# Plot the ocean bottom depth 
+ax.fill_between(dist_wd, abs(water_depth), abs(depth[-1]), color='0.4') 
+
+# Loop through zero-crossings
+for d_cross in dist_cross[:1]:
+
+    # Plot the zero-crossing points of the alongshore velocity
+    ax.axvline(d_cross, ls='--', color='k', alpha=0.7, lw=1.5)
+
 # Set axis attributes
-ax.set_ylabel('Depth (m)')
-ax.set_xscale('log')
-ax.set_xlim(1e-4,1e-1)
-ax.set_ylim(0, 200)
+ax.set_xlim(0,dist[-1])
+ax.set_ylim(0,200)
+ax.set_xticks(np.arange(0,250+25,25))
 ax.set_yticks(np.arange(0,200+25,25))
-ax.set_xticklabels([])
+ax.set_yticklabels([])
+ax.invert_xaxis()
 ax.invert_yaxis()
-ax.xaxis.set_minor_locator(mticker.LogLocator(base=10, subs=np.arange(2, 10)))
-ax.xaxis.set_minor_formatter(mticker.NullFormatter())
-ax.tick_params(axis='x',
-               which='major',
-               top=False, 
-               bottom=True, 
-               direction='out', 
-               length=3.5)
-ax.tick_params(axis='x',
-               which='minor',
-               top=False, 
-               bottom=True,  
-               direction='out', 
-               length=2)
-ax.tick_params(axis='y',
-               which='major',
-               left=True, 
-               right=False, 
-               direction='out', 
-               length=3.5)
-ax.grid(axis='y',linestyle='--',alpha=0.3)
+ax.grid(linestyle='--',alpha=0.1,color='k')
+
+# Set colorbar
+cax = fig.add_axes([0.845, 0.645, 0.0133, 0.23])
+cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='both')
+cbar.set_label(r'$\sigma^2_\mathrm{low}$ (kg$^2$/m$^6$)')
+cbar.set_ticks([1e-3, 1e-2, 1e-1])
+
+# Enable minor ticks
+cbar.minorticks_on()
+
+# Customize minor ticks
+cbar.ax.tick_params(
+    which="minor",
+    direction="out",
+    length=2,
+)
+
+# --- Create top axis for longitude --- #
+ax_top = ax.twiny()
+
+# Make sure limits match
+ax_top.set_xlim(ax.get_xlim())
+
+# Choose where you want longitude ticks (same positions as distance ticks)
+dist_ticks = ax.get_xticks()
+
+# Interpolate longitude at those distance values
+lon_180 = ((lon + 180) % 360) - 180
+lon_ticks = np.interp(dist_ticks, dist, lon_180)
+
+# Create labels but only keep every other one
+labels = [
+    f"{abs(x):.1f}°W" if i % 2 == 0 else ""
+    for i, x in enumerate(lon_ticks)
+]
+
+# Set ticks and labels
+ax_top.set_xticks(dist_ticks)
+ax_top.set_xticklabels(labels) 
+
+sort_idx = np.argsort(lon_180)
+lon_sorted = lon_180[sort_idx]
+dist_sorted = dist[sort_idx]
+
+# Interpolate longtiude onto distance coordinates 
+dist1 = np.interp(lon1, lon_sorted, dist_sorted)
+dist2 = np.interp(lon2, lon_sorted, dist_sorted)
+dist3 = np.interp(lon3, lon_sorted, dist_sorted)
+
+# Add CCE1, CCE2, and CCE3 locations 
+add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fontsize=14,markerfacecolor='tab:green',markeredgecolor='tab:green')
+add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
+add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
+
+# Remove bottom x-axis ticklabels
+ax.set_xticklabels([])
 
 # --- Subplot 3 --- # 
-ax = axes[0,2]
-
-# Plot the depth profile of the decorrelation time scale at CCE1
-ax.plot(Lt_cce1, np.abs(depth_cce1), '.-', color='k', linewidth=1.5, zorder=4)
-
-# Plot standard error of the mean
-ax.fill_betweenx(np.abs(depth_cce1), Lt_cce1 - Lt_stdm_cce1, Lt_cce1 + Lt_stdm_cce1, color='k', alpha=0.15)
-
-# Set left edge x-position 
-x_left = ax.get_xlim()[0] -13
-
-# Plot the sensor depths 
-ax.plot(
-    np.full_like(cce1_standard_depth, x_left),
-    cce1_standard_depth,
-    marker='d', 
-    linestyle='None',
-    color='k', 
-    markersize=5, 
-    alpha = 1, 
-    clip_on=False,
-    label='Standard depths'  
-)
-
-# Set axis attributes
-ax.set_xlim(0,25)
-ax.set_ylim(0, 200)
-ax.set_xticks(np.arange(0,25+5,5))
-ax.set_yticks(np.arange(0,200+25,25))
-ax.set_xticklabels([])
-ax.set_yticklabels([])
-ax.invert_yaxis()
-ax.tick_params(top=False, 
-               bottom=True, 
-               left=True, 
-               right=False, 
-               labelleft=True,
-               direction='out', 
-               length=3.5)
-ax.grid(axis='y',linestyle='--',alpha=0.3)
-
-# --- Create top axis for SVF --- #
-ax_svf = ax.twiny()
-
-# Loop through spectral bands
-for iband, band in enumerate(svf_bands):
-
-    # Extract SVF and its uncertainty for CCE2
-    values = svf_cce1[:, iband]
-    errors = svf_stdm_cce1[:, iband]
-
-    # Set color
-    color = svf_colors[band]
-
-    # Plot spectral variance fraction as a function of depth
-    line, = ax_svf.plot(
-        values,
-        np.abs(depth_cce1),
-        '.-',
-        color=color,
-        linewidth=1.8,
-        label=svf_labels[band],
-        zorder=4,
-    )
-
-    # Plot uncertainty envelope (+/- 1 standard error)
-    ax_svf.fill_betweenx(
-        np.abs(depth_cce1),
-        values - errors,
-        values + errors,
-        color=color,
-        alpha=0.15,
-        linewidth=0,
-        zorder=3,
-    )
-
-# Set axis attributes for SVF
-ax_svf.set_xlabel(r'$\phi$ ($\%$)')
-ax_svf.set_xlim(0,90)
-ax_svf.set_xticks(np.arange(0, 91, 10))
-ax_svf.xaxis.set_ticks_position('top')
-ax_svf.xaxis.set_label_position('top')
-ax_svf.tick_params(axis='x', 
-                   which='major',
-                   top=True, 
-                   bottom=False,
-                   direction='out', 
-                   length=3.5)
-ax_svf.set_ylim(0, 200)
-ax_svf.invert_yaxis()
-
-# --- Subplot 4 --- # 
 ax = axes[1,0]
 
-# Add tidal and Coriolis frequencies
-ax.axvline(f_K1, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_M2, color='k', linestyle=':', linewidth=1.0)
-ax.axvline(f_coriolis[0], color='k', linestyle='--', linewidth=1.0)
+# Plot the spectral variance fraction 
+cf = ax.contourf(dist,abs(depth),svf_mid.T, levels=np.arange(10, 50+0.5, 0.5), cmap=cmap_svf, extend='both')
 
-# Add frequency labels
-ax.annotate(r'$\mathrm{K}_1$', xy=(f_K1, ax.get_ylim()[1]), xytext=(-8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
-
-ax.annotate(r'$f$', xy=(f_coriolis[0], ax.get_ylim()[1]), xytext=(5, 43), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
-
-ax.annotate(r'$\mathrm{M}_2$', xy=(f_M2, ax.get_ylim()[1]), xytext=(8, 42), textcoords='offset points',
-            rotation=0, ha='center', va='top', fontsize=10)
-
-# Loop through depths 
-for i, idepth in enumerate(depth_cce2):
-
-    # Obtain the frequency spectrum and its confidence interval at the ith depth 
-    ipsd    = psd_cce2[i,:]
-    ipsd_CI = psd_CI_cce2[i,:,:]
-
-    # Plot the frequency spectra at each depth
-    ax.loglog(freq_cce2[1:], ipsd[1:], '-', lw = 1, color=psd_colors_cce2[i], label=rf'z = {np.abs(idepth):.0f} m')
-    ax.fill_between(freq_cce2[1:], ipsd_CI[1:,0], ipsd_CI[1:,1], color=psd_colors_cce2[i], alpha=0.15, edgecolor='none',linewidth=0)
-
-# Set axis attributes
-ax.set_xlabel('Frequency (cycles/day)')
-ax.set_ylabel(r'PSD ($\mathrm{kg}^2/\mathrm{m}^6/\mathrm{cycle}/\mathrm{day}$)')
-ax.set_xlim(4*10**(-3), 1.5*10**1)
-ax.set_ylim(1*10**(-6),1*10**1)
-ax.grid(True,linestyle='--',alpha=0.3)
-ax.tick_params(axis='x',
-               which='major',
-               top=True, 
-               bottom=True, 
-               direction='out', 
-               length=3.5)
-ax.tick_params(axis='x',
-               which='minor',
-               top=True, 
-               bottom=True,  
-               direction='out', 
-               length=2)
-ax.legend(loc='center', bbox_to_anchor=(0.89, 0.77), fontsize=10)
-
-# --- Subplot 5 --- # 
-ax = axes[1,1]
-
-# Initialize list to hold handles for legend
-var_handles = []
-
-# Loop through spectral bands
-for iband, band in enumerate(svf_bands):
-
-    # Extract variance and its uncertainty for CCE2
-    values = var_cce2[:, iband]
-    errors = var_stdm_cce2[:, iband]
-
-    # Set color
-    color = svf_colors[band]
-
-    # Plot variance as a function of depth
-    line, = ax.plot(
-        values,
-        np.abs(depth_cce2),
-        '.-',
-        color=color,
-        linewidth=1.8,
-        label=var_labels[band],
-        zorder=4,
-    )
-
-    # Plot uncertainty envelope (+/- 1 standard error)
-    ax.fill_betweenx(
-        np.abs(depth_cce2),
-        values - errors,
-        values + errors,
-        color=color,
-        alpha=0.15,
-        linewidth=0,
-        zorder=3,
-    )
-
-    # Append line handle for legend
-    var_handles.append(line)
-
-# Plot the sensor depths 
-ax.plot(
-    np.full(len(cce2_standard_depth), 1e-4),
-    cce2_standard_depth,
-    marker='d', 
-    linestyle='None',
-    color='k', 
-    markersize=5, 
-    alpha = 1, 
-    clip_on=False,
+# Overlay a contourf with hatching for the non-significant regions
+ax.contourf(
+    dist,
+    abs(depth),
+    svf_mid_mask.T,
+    levels=[0.5, 1.5],      
+    hatches=['....'],       
+    colors='none',          
+    zorder=10,              
 )
+
+# Plot the seasonal mean mixed layer depth
+ax.plot(dist_wd, mld_mean, '--', color='k', linewidth=1.2, label=r"$\overline{z}_{mld}$")
+ax.fill_between(dist_wd, mld_mean - mld_std, mld_mean + mld_std, color='k', alpha=0.1, label=r"$\sigma_{z_{mld}}$")
+
+# Plot the ocean bottom depth 
+ax.fill_between(dist_wd, abs(water_depth), abs(depth[-1]), color='0.4') 
+
+# Loop through zero-crossings
+for d_cross in dist_cross[:1]:
+
+    # Plot the zero-crossing points of the alongshore velocity
+    ax.axvline(d_cross, ls='--', color='k', alpha=0.7, lw=1.5)
+
+    # Plot the text label
+    ax.annotate(
+        f'{d_cross:.1f} km',
+        xy=(d_cross, 0.11),
+        xycoords=ax.get_xaxis_transform(),
+        xytext=(5, 0),
+        textcoords='offset points',
+        rotation=90,
+        va='center',
+        ha='left',
+        fontsize=12,
+        color='k',
+    )
 
 # Set axis attributes
 ax.set_ylabel('Depth (m)')
-ax.set_xlabel(r'$\sigma^2$ (kg$^2$/m$^6$)')
-ax.set_xscale('log')
-ax.set_xlim(1e-4,1e-1)
-ax.set_ylim(0, 200)
+ax.set_xlim(0,dist[-1])
+ax.set_ylim(0,200)
+ax.set_xticks(np.arange(0,250+25,25))
 ax.set_yticks(np.arange(0,200+25,25))
+ax.invert_xaxis()
 ax.invert_yaxis()
-ax.xaxis.set_minor_locator(mticker.LogLocator(base=10, subs=np.arange(2, 10)))
-ax.xaxis.set_minor_formatter(mticker.NullFormatter())
-ax.tick_params(axis='x',
-               which='major',
-               top=True, 
-               bottom=True, 
-               direction='out', 
-               length=3.5)
-ax.tick_params(axis='x',
-               which='minor',
-               top=True, 
-               bottom=True,  
-               direction='out', 
-               length=2)
-ax.tick_params(axis='y',
-               which='major',
-               left=True, 
-               right=False, 
-               direction='out', 
-               length=3.5)
-ax.grid(axis='y',linestyle='--',alpha=0.3)
+ax.grid(linestyle='--',alpha=0.1,color='k')
 
-# Add a legend
-ax.legend(handles=var_handles,
-          loc='center',
-          bbox_to_anchor=(0.23, 0.17),
-          fontsize=11,
-          frameon=True,
-          framealpha=0.85,
-          title_fontsize=11)
+# Set colorbar
+cax = fig.add_axes([0.415, 0.38, 0.0133, 0.23])
+cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='both')
+cbar.set_label(r'$\phi_\mathrm{mid}$ ($\%$)')
+cbar.set_ticks( np.arange(10, 50+10, 10))
 
-# --- Subplot 6 --- # 
-ax = axes[1,2]
+# --- Create top axis for longitude --- #
+ax_top = ax.twiny()
 
-# Plot the depth profile of the decorrelation time scale at CCE1
-lt_line, = ax.plot(Lt_cce2, np.abs(depth_cce2), '.-', color='k', linewidth=1.5, zorder=4, label=r'$\overline{\mathcal{T}}$')
+# Make sure limits match
+ax_top.set_xlim(ax.get_xlim())
 
-# Plot standard error of the mean
-lt_error = ax.fill_betweenx(np.abs(depth_cce2), Lt_cce2 - Lt_stdm_cce2, Lt_cce2 + Lt_stdm_cce2, color='k', alpha=0.15, label=r'$\sigma_{\overline{\mathcal{T}}}$')
+# Choose where you want longitude ticks (same positions as distance ticks)
+dist_ticks = ax.get_xticks()
 
-# Set left edge x-position 
-x_left = ax.get_xlim()[0] - 5
+# Interpolate longitude at those distance values
+lon_180 = ((lon + 180) % 360) - 180
+lon_ticks = np.interp(dist_ticks, dist, lon_180)
 
-# Plot the sensor depths 
-std_depths, = ax.plot(
-    np.full_like(cce2_standard_depth, x_left),
-    cce2_standard_depth,
-    marker='d', 
-    linestyle='None',
-    color='k', 
-    markersize=5, 
-    alpha = 1, 
-    clip_on=False,
-    label='Standard depths'
+# Create labels but only keep every other one
+labels = [
+    f"{abs(x):.1f}°W" if i % 2 == 0 else ""
+    for i, x in enumerate(lon_ticks)
+]
+
+# Set ticks and labels
+ax_top.set_xticks(dist_ticks)
+ax_top.set_xticklabels(labels) 
+
+sort_idx = np.argsort(lon_180)
+lon_sorted = lon_180[sort_idx]
+dist_sorted = dist[sort_idx]
+
+# Interpolate longtiude onto distance coordinates 
+dist1 = np.interp(lon1, lon_sorted, dist_sorted)
+dist2 = np.interp(lon2, lon_sorted, dist_sorted)
+dist3 = np.interp(lon3, lon_sorted, dist_sorted)
+
+# Add CCE1, CCE2, and CCE3 locations 
+add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fontsize=14,markerfacecolor='tab:green',markeredgecolor='tab:green')
+add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
+add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
+
+# Remove top and bottom x-axis ticklabels
+ax.set_xticklabels([])
+ax_top.set_xticklabels([])
+
+# --- Subplot 4 --- # 
+ax = axes[1,1]
+
+# Plot the band-limited variance 
+cf = ax.contourf(
+    dist,
+    abs(depth),
+    var_mid.T, 
+    levels=np.geomspace(1e-3, 1e-1, 43),
+    norm=LogNorm(vmin=1e-3, vmax=1e-1),
+    cmap=cmap_var, 
+    extend='both'
 )
 
+# Overlay a contourf with hatching for the non-significant regions
+# ax.contourf(
+#     dist,
+#     abs(depth),
+#     var_mid_mask.T,
+#     levels=[0.5, 1.5],      
+#     hatches=['....'],       
+#     colors='none',          
+#     zorder=10,              
+# )
+
+# Plot the seasonal mean mixed layer depth
+ax.plot(dist_wd, mld_mean, '--', color='k', linewidth=1.2, label=r"$\overline{z}_{mld}$")
+ax.fill_between(dist_wd, mld_mean - mld_std, mld_mean + mld_std, color='k', alpha=0.1, label=r"$\sigma_{z_{mld}}$")
+
+# Plot the ocean bottom depth 
+ax.fill_between(dist_wd, abs(water_depth), abs(depth[-1]), color='0.4') 
+
+# Loop through zero-crossings
+for d_cross in dist_cross[:1]:
+
+    # Plot the zero-crossing points of the alongshore velocity
+    ax.axvline(d_cross, ls='--', color='k', alpha=0.7, lw=1.5)
+
 # Set axis attributes
-ax.set_xlabel('Decorrelation Time Scale (days)')
-ax.set_xlim(0,25)
-ax.set_ylim(0, 200)
-ax.set_xticks(np.arange(0,25+5,5))
+ax.set_xlim(0,dist[-1])
+ax.set_ylim(0,200)
+ax.set_xticks(np.arange(0,250+25,25))
 ax.set_yticks(np.arange(0,200+25,25))
 ax.set_yticklabels([])
+ax.invert_xaxis()
 ax.invert_yaxis()
-ax.tick_params(top=False, 
-               bottom=True, 
-               left=True, 
-               right=False, 
-               labelleft=True,
-               direction='out', 
-               length=3.5)
-ax.grid(axis='y',linestyle='--',alpha=0.3)
+ax.grid(linestyle='--',alpha=0.1,color='k')
 
-# --- Create top axis for SVF --- #
-ax_svf = ax.twiny()
+# Set colorbar
+cax = fig.add_axes([0.845, 0.38, 0.0133, 0.23])
+cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='both')
+cbar.set_label(r'$\sigma^2_\mathrm{mid}$ (kg$^2$/m$^6$)')
+cbar.set_ticks([1e-3, 1e-2, 1e-1])
 
-# Initialize list to hold handles for legend
-svf_handles = []
+# Enable minor ticks
+cbar.minorticks_on()
 
-# Loop through spectral bands
-for iband, band in enumerate(svf_bands):
+# Customize minor ticks
+cbar.ax.tick_params(
+    which="minor",
+    direction="out",
+    length=2,
+)
 
-    # Extract SVF and its uncertainty for CCE3
-    values = svf_cce2[:, iband]
-    errors = svf_stdm_cce2[:, iband]
+# --- Create top axis for longitude --- #
+ax_top = ax.twiny()
 
-    # Set color
-    color = svf_colors[band]
+# Make sure limits match
+ax_top.set_xlim(ax.get_xlim())
 
-    # Plot spectral variance fraction as a function of depth
-    line, = ax_svf.plot(
-        values,
-        np.abs(depth_cce2),
-        '.-',
-        color=color,
-        linewidth=1.8,
-        label=svf_labels[band],
-        zorder=4,
-    )
+# Choose where you want longitude ticks (same positions as distance ticks)
+dist_ticks = ax.get_xticks()
 
-    # Plot uncertainty envelope (+/- 1 standard error)
-    ax_svf.fill_betweenx(
-        np.abs(depth_cce2),
-        values - errors,
-        values + errors,
-        color=color,
-        alpha=0.15,
-        linewidth=0,
-        zorder=3,
-    )
+# Interpolate longitude at those distance values
+lon_180 = ((lon + 180) % 360) - 180
+lon_ticks = np.interp(dist_ticks, dist, lon_180)
 
-    # Append line handle for legend
-    svf_handles.append(line)
+# Create labels but only keep every other one
+labels = [
+    f"{abs(x):.1f}°W" if i % 2 == 0 else ""
+    for i, x in enumerate(lon_ticks)
+]
 
-# Set axis attributes for SVF
-ax_svf.set_xlim(0,90)
-ax_svf.set_xticks(np.arange(0, 91, 10))
-ax_svf.xaxis.set_ticks_position('top')
-ax_svf.xaxis.set_label_position('top')
-ax_svf.tick_params(axis='x', 
-                   which='major',
-                   top=True, 
-                   bottom=False,
-                   direction='out', 
-                   length=3.5)
-ax_svf.set_ylim(0, 200)
-ax_svf.invert_yaxis()
-ax_svf.set_xticklabels([])
+# Set ticks and labels
+ax_top.set_xticks(dist_ticks)
+ax_top.set_xticklabels(labels) 
 
-# Combine decorrelation scale and SVF legend handles
-legend_handles = [lt_line, lt_error, std_depths] + svf_handles
+sort_idx = np.argsort(lon_180)
+lon_sorted = lon_180[sort_idx]
+dist_sorted = dist[sort_idx]
 
-# Add a legend
-ax_svf.legend(handles=legend_handles,
-              loc='center',
-              bbox_to_anchor=(0.23, 0.17),
-              fontsize=11,
-              frameon=True,
-              framealpha=0.85,
-              title_fontsize=11)
+# Interpolate longtiude onto distance coordinates 
+dist1 = np.interp(lon1, lon_sorted, dist_sorted)
+dist2 = np.interp(lon2, lon_sorted, dist_sorted)
+dist3 = np.interp(lon3, lon_sorted, dist_sorted)
 
-# Initialize counter
-cn = 0
+# Add CCE1, CCE2, and CCE3 locations 
+add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fontsize=14,markerfacecolor='tab:green',markeredgecolor='tab:green')
+add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
+add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
 
-# Plot spectral band boundaries on the depth spectra
-for ax in axes[:, 0]:
+# Remove top and bottom x-axis ticklabels
+ax.set_xticklabels([])
+ax_top.set_xticklabels([])
 
-    # Loop through spectral band boundaries
-    for period in period_bounds:
+# --- Subplot 5 --- # 
+ax = axes[2,0]
 
-        # Convert period to frequency
-        f = 1.0 / period
+# Plot the spectral variance fraction 
+cf = ax.contourf(dist,abs(depth),svf_high.T, levels=np.arange(0, 20+0.25, 0.25), cmap=cmap_svf, extend='max')
 
-        # Plot spectral band boundary
-        ax.axvline(
-            x=f,
-            color='k',
-            linestyle='--',
-            linewidth=0.9,
-            alpha=0.7,
-            zorder=5
-        )
+# Overlay a contourf with hatching for the non-significant regions
+ax.contourf(
+    dist,
+    abs(depth),
+    svf_high_mask.T,
+    levels=[0.5, 1.5],      
+    hatches=['....'],       
+    colors='none',          
+    zorder=10,              
+)
 
-        if cn == 1:  
+# Plot the seasonal mean mixed layer depth
+ax.plot(dist_wd, mld_mean, '--', color='k', linewidth=1.2, label=r"$\overline{z}_{mld}$")
+ax.fill_between(dist_wd, mld_mean - mld_std, mld_mean + mld_std, color='k', alpha=0.1, label=r"$\sigma_{z_{mld}}$")
 
-            # Label spectral band boundary
-            ax.text(
-                f, 0.01,
-                rf'${period:g}$ days',
-                transform=transforms.offset_copy(
-                    ax.get_xaxis_transform(),
-                    fig=fig,
-                    x=3, y=0,
-                    units='points'
-                ),
-                ha='left',
-                va='bottom',
-                rotation=90,
-                fontsize=13,
-                color='k',
-                zorder=6
-            )
+# Plot the ocean bottom depth 
+ax.fill_between(dist_wd, abs(water_depth), abs(depth[-1]), color='0.4') 
 
-    # Increment counter
-    cn += 1
+# Loop through zero-crossings
+for d_cross in dist_cross[:1]:
+
+    # Plot the zero-crossing points of the alongshore velocity
+    ax.axvline(d_cross, ls='--', color='k', alpha=0.7, lw=1.5)
+
+# Set axis attributes
+ax.set_xlabel('Distance from Shore (km)')
+ax.set_ylabel('Depth (m)')
+ax.set_xlim(0,dist[-1])
+ax.set_ylim(0,200)
+ax.set_xticks(np.arange(0,250+25,25))
+ax.set_yticks(np.arange(0,200+25,25))
+ax.invert_xaxis()
+ax.invert_yaxis()
+ax.grid(linestyle='--',alpha=0.1,color='k')
+
+# Set colorbar
+cax = fig.add_axes([0.415, 0.115, 0.0133, 0.23])
+cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='max')
+cbar.set_label(r'$\phi_\mathrm{high}$ ($\%$)')
+cbar.set_ticks(np.arange(0, 20+5, 5))
+
+# --- Create top axis for longitude --- #
+ax_top = ax.twiny()
+
+# Make sure limits match
+ax_top.set_xlim(ax.get_xlim())
+
+# Choose where you want longitude ticks (same positions as distance ticks)
+dist_ticks = ax.get_xticks()
+
+# Interpolate longitude at those distance values
+lon_180 = ((lon + 180) % 360) - 180
+lon_ticks = np.interp(dist_ticks, dist, lon_180)
+
+# Create labels but only keep every other one
+labels = [
+    f"{abs(x):.1f}°W" if i % 2 == 0 else ""
+    for i, x in enumerate(lon_ticks)
+]
+
+# Set ticks and labels
+ax_top.set_xticks(dist_ticks)
+ax_top.set_xticklabels(labels) 
+
+sort_idx = np.argsort(lon_180)
+lon_sorted = lon_180[sort_idx]
+dist_sorted = dist[sort_idx]
+
+# Interpolate longtiude onto distance coordinates 
+dist1 = np.interp(lon1, lon_sorted, dist_sorted)
+dist2 = np.interp(lon2, lon_sorted, dist_sorted)
+dist3 = np.interp(lon3, lon_sorted, dist_sorted)
+
+# Add CCE1, CCE2, and CCE3 locations 
+add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fontsize=14,markerfacecolor='tab:green',markeredgecolor='tab:green')
+add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
+add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
+
+# Remove top x-axis ticklabels
+ax_top.set_xticklabels([])
+
+# --- Subplot 6 --- # 
+ax = axes[2,1]
+
+# Plot the band-limited variance 
+cf = ax.contourf(
+    dist,
+    abs(depth),
+    var_high.T, 
+    levels=np.geomspace(1e-3, 1e-1, 43),
+    norm=LogNorm(vmin=1e-3, vmax=1e-1),
+    cmap=cmap_var, 
+    extend='both'
+)
+
+# Overlay a contourf with hatching for the non-significant regions
+# ax.contourf(
+#     dist,
+#     abs(depth),
+#     var_high_mask.T,
+#     levels=[0.5, 1.5],      
+#     hatches=['....'],       
+#     colors='none',          
+#     zorder=10,              
+# )
+
+# Plot the seasonal mean mixed layer depth
+ax.plot(dist_wd, mld_mean, '--', color='k', linewidth=1.2, label=r"$\overline{z}_{mld}$")
+ax.fill_between(dist_wd, mld_mean - mld_std, mld_mean + mld_std, color='k', alpha=0.1, label=r"$\sigma_{z_{mld}}$")
+
+# Plot the ocean bottom depth 
+ax.fill_between(dist_wd, abs(water_depth), abs(depth[-1]), color='0.4') 
+
+# Loop through zero-crossings
+for d_cross in dist_cross[:1]:
+
+    # Plot the zero-crossing points of the alongshore velocity
+    ax.axvline(d_cross, ls='--', color='k', alpha=0.7, lw=1.5)
+
+# Set axis attributes
+ax.set_xlabel('Distance from Shore (km)')
+ax.set_xlim(0,dist[-1])
+ax.set_ylim(0,200)
+ax.set_xticks(np.arange(0,250+25,25))
+ax.set_yticks(np.arange(0,200+25,25))
+ax.set_yticklabels([])
+ax.invert_xaxis()
+ax.invert_yaxis()
+ax.grid(linestyle='--',alpha=0.1,color='k')
+
+# Set colorbar
+cax = fig.add_axes([0.845, 0.115, 0.0133, 0.23])
+cbar = fig.colorbar(cf, cax=cax, orientation='vertical', extend='max')
+cbar.set_label(r'$\sigma^2_\mathrm{high}$ (kg$^2$/m$^6$)')
+cbar.set_ticks([1e-3, 1e-2, 1e-1])
+
+# Enable minor ticks
+cbar.minorticks_on()
+
+# Customize minor ticks
+cbar.ax.tick_params(
+    which="minor",
+    direction="out",
+    length=2,
+)
+
+# --- Create top axis for longitude --- #
+ax_top = ax.twiny()
+
+# Make sure limits match
+ax_top.set_xlim(ax.get_xlim())
+
+# Choose where you want longitude ticks (same positions as distance ticks)
+dist_ticks = ax.get_xticks()
+
+# Interpolate longitude at those distance values
+lon_180 = ((lon + 180) % 360) - 180
+lon_ticks = np.interp(dist_ticks, dist, lon_180)
+
+# Create labels but only keep every other one
+labels = [
+    f"{abs(x):.1f}°W" if i % 2 == 0 else ""
+    for i, x in enumerate(lon_ticks)
+]
+
+# Set ticks and labels
+ax_top.set_xticks(dist_ticks)
+ax_top.set_xticklabels(labels) 
+
+sort_idx = np.argsort(lon_180)
+lon_sorted = lon_180[sort_idx]
+dist_sorted = dist[sort_idx]
+
+# Interpolate longtiude onto distance coordinates 
+dist1 = np.interp(lon1, lon_sorted, dist_sorted)
+dist2 = np.interp(lon2, lon_sorted, dist_sorted)
+dist3 = np.interp(lon3, lon_sorted, dist_sorted)
+
+# Add CCE1, CCE2, and CCE3 locations 
+add_x_axis_marker(ax_top, dist1, 'v', '', y_marker=1.02, y_text=1.035, ms= 6, fontsize=14,markerfacecolor='tab:green',markeredgecolor='tab:green')
+add_x_axis_marker(ax_top, dist2, 'v', '',y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:red',markeredgecolor='tab:red')
+add_x_axis_marker(ax_top, dist3, 'v', '', y_marker=1.02, y_text=1.035, ms =6, fontsize=14,markerfacecolor='tab:blue',markeredgecolor='tab:blue')
+
+# Remove top x-axis ticklabels
+ax_top.set_xticklabels([])
 
 # Label each subplot
-ax1, ax2, ax3, ax4, ax5, ax6 = axes.flatten() 
-add_corner_label(ax1, [0.96,0.945], 'A', fontsize = fontsize)
-add_corner_label(ax2, [0.93,0.945], 'B', fontsize = fontsize)
-add_corner_label(ax3, [0.9425,0.945], 'C', fontsize = fontsize)
-add_corner_label(ax4, [0.96,0.945], 'D', fontsize = fontsize)
-add_corner_label(ax5, [0.93,0.945], 'E', fontsize = fontsize)
-add_corner_label(ax6, [0.9425,0.945], 'F', fontsize = fontsize)
+ax1, ax2, ax3, ax4, ax5, ax6 = axes.flatten()
+add_corner_label(ax1, [0.035,0.075], 'A', fontsize = 16)
+add_corner_label(ax2, [0.035,0.075], 'B', fontsize = 16)
+add_corner_label(ax3, [0.035,0.075], 'C', fontsize = 16)
+add_corner_label(ax4, [0.035,0.075], 'D', fontsize = 16)
+add_corner_label(ax5, [0.035,0.075], 'E', fontsize = 16)
+add_corner_label(ax6, [0.035,0.075], 'F', fontsize = 16)
 
 # Adjust figure spacing
-plt.subplots_adjust(hspace=0.06, wspace=0.21)
-
-# Move the third column closer to the second column
-for ax in axes[:, 2]:
-    pos = ax.get_position()
-    ax.set_position([pos.x0 - 0.028, pos.y0, pos.width, pos.height])
+plt.subplots_adjust(left=0.06, right=0.835, hspace=0.1, wspace=0.246)
 
 # Save figure in high resolution 
 fig.savefig(
-    PATH_figs / 'figS15.png',
+    PATH_figs / "figS14.png",
     dpi=300,
     facecolor='white',
     bbox_inches='tight',
